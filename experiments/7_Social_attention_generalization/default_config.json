@@ -1,5 +1,5 @@
 {
-  "description": "ego_attention_2h_random_dest_ego_centric",
+  "description": "M0_VS_IDM_5Hz_gamma_0.99_high_speed_reward_1.0",
   "train_episodes": 10000,
   "eval_episodes": 100,
   "demo_episodes": 10,
@@ -27,7 +27,7 @@
     "initial_vehicle_count": 10,
     "spawn_probability": 0.6,
     "collision_reward": -5,
-    "high_speed_reward": 1,
+    "high_speed_reward": 1.0,
     "arrived_reward": 1,
     "reward_speed_range": [7.0, 9.0],
     "normalize_reward": false,
@@ -61,10 +61,10 @@
         "reshape": false
       }
     },
-    "gamma": 0.95,
+    "gamma": 0.99,
     "n_steps": 1,
     "batch_size": 64,
-    "memory_capacity": 15000,
+    "memory_capacity": 500000,
     "target_update": 512,
     "exploration": {
       "method": "EpsilonGreedy",
