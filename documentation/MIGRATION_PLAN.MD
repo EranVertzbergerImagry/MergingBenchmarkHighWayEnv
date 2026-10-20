@@ -14,9 +14,9 @@ the package (no `intersection_rl` level); all installs in `setup.sh`; checkpoint
 | Task | Status | Commit / notes |
 |---|---|---|
 | 0 Preparation | ✅ done | `4eef27c`: docs, RESULTS, exp7 `default_config.json` restored to the reference config. Reference checkpoint sha256 `df294118…5742`. **Back up the `.tar` outside the repo (still open, on you).** |
-| a Functional tests on legacy | ✅ done | `cb6ae0b`: `tests/adapters/legacy.py`, `tests/golden/record_golden.py`, goldens in `tests/golden/data/`, FT-1…FT-10 pass on legacy twice (FT-10 with `--run-slow`) |
+| a Functional tests on legacy | ✅ done | `9b516c6`: `tests/adapters/legacy.py`, `tests/golden/record_golden.py`, goldens in `tests/golden/data/`, FT-1…FT-10 pass on legacy twice (FT-10 with `--run-slow`) |
 | b Unit tests | ✅ done | `db95fa5`: shared unit tests (pass on legacy) + new-only tests C1, C3–C12 |
-| c Migration | 🟡 code written, **not finished** | Task c commit (WIP): all of `src/` (common, simulation, models, train, evaluate, visualize, debug), `pyproject.toml`, pinned `requirements.txt`, root `setup.sh`, `.gitignore`, `tests/adapters/new.py`. Local checkpoint copied to `src/models/checkpoints/exp7_reference.tar` (git-ignored) |
+| c Migration | 🟡 code written, **not finished** | `c47c93e` (WIP): all of `src/` (common, simulation, models, train, evaluate, visualize, debug), `pyproject.toml`, pinned `requirements.txt`, root `setup.sh`, `.gitignore`, `tests/adapters/new.py`. Local checkpoint copied to `src/models/checkpoints/exp7_reference.tar` (git-ignored) |
 | d Verification | 🟡 partly | `pytest --impl new`: **51 passed** (all goldens exact). `pytest --impl legacy` still green (28 passed). Not yet: FT-10 slow on new, FT-11 retrain, d.4–d.6 |
 
 ### Pick up here
