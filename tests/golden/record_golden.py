@@ -13,7 +13,6 @@ from pathlib import Path
 TESTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS_DIR))
 
-import gymnasium as gym  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
@@ -99,33 +98,9 @@ def record_training(config, ckpt):
                                       "checkpoints": sorted(p.name for p in run_dir.glob("checkpoint-*.tar"))})
 
 
-class _DummyVehicle:
-    destination_direction = np.zeros(2)
-
-
-class _DummyEnv(gym.Env):
-    observation_space = gym.spaces.Box(-np.inf, np.inf, (15, 9), np.float32)
-    action_space = gym.spaces.Discrete(3)
-    vehicle = _DummyVehicle()
-
-
-def random_observations(n, seed=0):
-    """Plausible normalised observations: ego in row 0, random presence, unit heading/destination vectors."""
-    rng = np.random.default_rng(seed)
-    obs = rng.uniform(-1, 1, (n, 15, 9)).astype(np.float32)
-    obs[:, :, 0] = rng.random((n, 15)) < 0.6
-    obs[:, 0, 0] = 1
-    for c, s in ((5, 6), (7, 8)):
-        a = rng.uniform(-np.pi, np.pi, (n, 15))
-        obs[:, :, c], obs[:, :, s] = np.cos(a), np.sin(a)
-    obs[obs[:, :, 0] < 0.5] = 0
-    dest = rng.uniform(-np.pi, np.pi, n)
-    return obs, np.stack([np.cos(dest), np.sin(dest)], axis=1)
-
-
 def record_wrapper_pairs(config, ckpt):
-    obs, dest = random_observations(H.WRAPPER_SAMPLES)
-    env = _DummyEnv()
+    obs, dest = H.random_observations(H.WRAPPER_SAMPLES)
+    env = H.DummyEnv()
     wrapper = impl.wrap_ego_centric(env)
     outs = []
     for o, d in zip(obs, dest):

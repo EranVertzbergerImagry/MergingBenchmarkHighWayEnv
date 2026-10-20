@@ -1,6 +1,7 @@
 """Constants and helpers shared by the golden recorder and the tests."""
 import json
 
+import gymnasium as gym
 import numpy as np
 
 from conftest import GOLDEN_DIR
@@ -71,3 +72,31 @@ def assert_trace_equal(golden, prefix, trace, obs_atol=1e-6, q_atol=1e-5):
     np.testing.assert_allclose(golden[f"{prefix}/obs"], trace["obs"], atol=obs_atol, err_msg=prefix)
     if f"{prefix}/q" in golden:
         np.testing.assert_allclose(golden[f"{prefix}/q"], trace["q"], atol=q_atol, err_msg=prefix)
+
+
+class DummyVehicle:
+    destination_direction = np.zeros(2)
+
+
+class DummyEnv(gym.Env):
+    """Minimal env so EgoCentricWrapper can be driven with hand-made observations."""
+
+    observation_space = gym.spaces.Box(-np.inf, np.inf, (15, 9), np.float32)
+    action_space = gym.spaces.Discrete(3)
+
+    def __init__(self):
+        self.vehicle = DummyVehicle()
+
+
+def random_observations(n, seed=0):
+    """Plausible normalised observations: ego in row 0, random presence, unit heading/destination vectors."""
+    rng = np.random.default_rng(seed)
+    obs = rng.uniform(-1, 1, (n, 15, 9)).astype(np.float32)
+    obs[:, :, 0] = rng.random((n, 15)) < 0.6
+    obs[:, 0, 0] = 1
+    for c, s in ((5, 6), (7, 8)):
+        a = rng.uniform(-np.pi, np.pi, (n, 15))
+        obs[:, :, c], obs[:, :, s] = np.cos(a), np.sin(a)
+    obs[obs[:, :, 0] < 0.5] = 0
+    dest = rng.uniform(-np.pi, np.pi, n)
+    return obs, np.stack([np.cos(dest), np.sin(dest)], axis=1)
