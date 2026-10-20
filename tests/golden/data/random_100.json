@@ -1,0 +1,830 @@
+{
+ "rows": [
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 1,
+   "reward": 8.552042341742379,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 2,
+   "reward": 0.0,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 3,
+   "reward": 8.0,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 4,
+   "reward": -3.51429689300842,
+   "steps": 10
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 5,
+   "reward": -1.3665747571641633,
+   "steps": 12
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 6,
+   "reward": 3.0,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 7,
+   "reward": 7.550179133698238,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 8,
+   "reward": 4.457164301562618,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 9,
+   "reward": 7.68120811037824,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 10,
+   "reward": 3.475041975017029,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 11,
+   "reward": 4.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 12,
+   "reward": -2.8896079144343574,
+   "steps": 12
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 13,
+   "reward": -3.527139167380996,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 14,
+   "reward": -1.0,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 15,
+   "reward": -4.384097759472319,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 16,
+   "reward": 7.615844379347059,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 17,
+   "reward": 0.0,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 18,
+   "reward": 3.4574669572365213,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 19,
+   "reward": 2.9953700039410656,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 20,
+   "reward": 3.161199384796628,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 21,
+   "reward": 1.0,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 22,
+   "reward": 4.939293677923548,
+   "steps": 10
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 23,
+   "reward": 2.6185125891924637,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 24,
+   "reward": 0.5516659185428043,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 25,
+   "reward": 0.0,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 26,
+   "reward": 5.681209874661141,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 27,
+   "reward": 6.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 28,
+   "reward": -0.3187798011471088,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 29,
+   "reward": 2.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 30,
+   "reward": 2.2762495926160105,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 31,
+   "reward": 2.0,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 32,
+   "reward": 5.8475434402127275,
+   "steps": 12
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 33,
+   "reward": 5.1676727552450314,
+   "steps": 12
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 34,
+   "reward": -1.7512123268882416,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 35,
+   "reward": 5.681209874661141,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 36,
+   "reward": -2.436558298400124,
+   "steps": 6
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 37,
+   "reward": 3.245221468013229,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 38,
+   "reward": 3.461678638573174,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 39,
+   "reward": 3.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 40,
+   "reward": -4.0,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 41,
+   "reward": 3.1276640866865053,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 42,
+   "reward": -1.0,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 43,
+   "reward": 2.474723331345648,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 44,
+   "reward": -2.318365851823218,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 45,
+   "reward": -2.540272907482346,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 46,
+   "reward": 1.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 47,
+   "reward": -1.3727708302065347,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 48,
+   "reward": 3.151777754989081,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 49,
+   "reward": 3.0,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 50,
+   "reward": 5.297478101746299,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o3",
+   "episode": 51,
+   "reward": -2.9558887636920916,
+   "steps": 4
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 52,
+   "reward": 7.633113921418103,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 53,
+   "reward": 2.1675711041189984,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 54,
+   "reward": 3.1944318158366665,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 55,
+   "reward": -1.0,
+   "steps": 5
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 56,
+   "reward": -2.691145598279638,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 57,
+   "reward": -2.990662011098337,
+   "steps": 5
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 58,
+   "reward": -1.379585246521927,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 59,
+   "reward": -1.0,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 60,
+   "reward": 3.620414753478073,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 61,
+   "reward": -2.0,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 62,
+   "reward": -3.511246294424586,
+   "steps": 9
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 63,
+   "reward": 6.2878969756123935,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 64,
+   "reward": 1.552054357456658,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 65,
+   "reward": -1.5271372609436735,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 66,
+   "reward": 3.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 67,
+   "reward": 4.681220198852891,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 68,
+   "reward": -2.3703484906885626,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 69,
+   "reward": 4.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 70,
+   "reward": -2.0,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 71,
+   "reward": 1.5630153001649667,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 72,
+   "reward": 5.192278108232256,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 73,
+   "reward": 3.836423449039456,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 74,
+   "reward": 5.6185665615508515,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 75,
+   "reward": 3.620414753478073,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 76,
+   "reward": 7.6185204663243455,
+   "steps": 9
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 77,
+   "reward": 5.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o3",
+   "episode": 78,
+   "reward": -1.5795298924180106,
+   "steps": 4
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 79,
+   "reward": 4.227167638954779,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o1",
+   "episode": 80,
+   "reward": -1.3187193862696738,
+   "steps": 6
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 81,
+   "reward": 10.0,
+   "steps": 10
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 82,
+   "reward": 4.146057146544696,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 83,
+   "reward": 2.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 84,
+   "reward": 2.102157612779359,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 85,
+   "reward": 7.18506899184737,
+   "steps": 11
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 86,
+   "reward": 9.0,
+   "steps": 9
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 87,
+   "reward": 9.0,
+   "steps": 10
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 88,
+   "reward": 0.5501135727438156,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 89,
+   "reward": 0.6139790536927352,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 90,
+   "reward": 1.3113013585243163,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 91,
+   "reward": 0.0,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 92,
+   "reward": -3.4505864223261327,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o3",
+   "episode": 93,
+   "reward": 1.0,
+   "steps": 7
+  },
+  {
+   "arrived": false,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 94,
+   "reward": 1.472862809691894,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o1",
+   "episode": 95,
+   "reward": 7.5363341742854315,
+   "steps": 13
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o3",
+   "episode": 96,
+   "reward": 4.154795343865663,
+   "steps": 13
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o2",
+   "episode": 97,
+   "reward": -2.2904959403886522,
+   "steps": 6
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o3",
+   "episode": 98,
+   "reward": -1.0,
+   "steps": 7
+  },
+  {
+   "arrived": true,
+   "crashed": false,
+   "destination": "o2",
+   "episode": 99,
+   "reward": 7.179588952088665,
+   "steps": 11
+  },
+  {
+   "arrived": false,
+   "crashed": true,
+   "destination": "o3",
+   "episode": 100,
+   "reward": -2.4478727755548864,
+   "steps": 7
+  }
+ ],
+ "summary": {
+  "arrived_pct": 20,
+  "avg_reward": 2.08,
+  "crashed_pct": 35,
+  "episodes": 100,
+  "per_destination": {
+   "o1": {
+    "arrived_pct": 14,
+    "crashed_pct": 49,
+    "episodes": 37,
+    "stall_pct": 38
+   },
+   "o2": {
+    "arrived_pct": 19,
+    "crashed_pct": 32,
+    "episodes": 37,
+    "stall_pct": 49
+   },
+   "o3": {
+    "arrived_pct": 31,
+    "crashed_pct": 19,
+    "episodes": 26,
+    "stall_pct": 50
+   }
+  }
+ }
+}

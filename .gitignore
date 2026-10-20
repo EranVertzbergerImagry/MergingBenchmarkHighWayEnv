@@ -2,5 +2,7 @@
 /venv
 /.vscode
 **/data
+!tests/golden/data/
 **/__pycache__
-*.csv!documentation/performance_documentation/*.csv
+*.csv
+!documentation/performance_documentation/*.csv
