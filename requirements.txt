@@ -1,6 +1,13 @@
-highway-env
-pygame
-moviepy
-debugpy
-stable-baselines3
-plotly
+# Pinned to the versions the experiment-7 reference model was trained and verified with.
+gymnasium==1.2.3
+highway-env==1.10.2
+rl-agents @ git+https://github.com/eleurent/rl-agents@84df15ea977271e6a4d015f10f9f355f7e866890
+numpy==2.2.6
+torch==2.10.0
+tensorboard==2.20.0
+tensorboardX==2.6.4
+pandas==2.3.3
+plotly==6.5.2
+pygame==2.6.1
+moviepy==2.2.1
+pytest==8.3.5

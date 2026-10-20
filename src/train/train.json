@@ -1,0 +1,31 @@
+{
+  "description": "ego_attention_2h_random_dest_ego_centric",
+  "episodes": 10000,
+  "seed": 0,
+  "plot_interval": 50,
+  "evaluate_on_end": true,
+  "demo_on_end": true,
+  "agent": {
+    "__class__": "<class 'rl_agents.agents.deep_q_network.pytorch.DQNAgent'>",
+    "gamma": 0.95,
+    "n_steps": 1,
+    "batch_size": 64,
+    "memory_capacity": 15000,
+    "target_update": 512,
+    "exploration": {
+      "method": "EpsilonGreedy",
+      "tau": 15000,
+      "temperature": 1.0,
+      "final_temperature": 0.05
+    },
+    "double": true,
+    "loss_function": "l2",
+    "optimizer": {
+      "type": "ADAM",
+      "lr": 0.0005,
+      "weight_decay": 0,
+      "k": 5
+    },
+    "device": "cuda:best"
+  }
+}

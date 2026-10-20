@@ -1,8 +1,13 @@
-/videos
 /venv
 /.vscode
+/runs
+**/__pycache__
+*.egg-info
+# trained checkpoints stay local; only their .sha256 sidecars are versioned
+*.tar
+# legacy layout (removed after migration)
+/videos
 **/data
 !tests/golden/data/
-**/__pycache__
 *.csv
 !documentation/performance_documentation/*.csv

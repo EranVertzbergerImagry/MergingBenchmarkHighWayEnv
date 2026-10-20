@@ -1,8 +1,54 @@
 # Migration Plan: Experiment 7 → Clean Structure
 
-> **Status: PROPOSED, awaiting approval** (sections 1, 3 and 4 each need a go/no-go).
+> **Status: APPROVED 2026-10-20, in progress.** See [§0 Progress](#0-progress) for where to pick up.
 > Companion documents: [`code_mapping.MD`](code_mapping.MD) (current state), [`CODE_STRUCTURE.MD`](CODE_STRUCTURE.MD) (target state),
 > [`performance_documentation/RESULTS.MD`](performance_documentation/RESULTS.MD) (baseline numbers).
+
+---
+
+## 0. Progress (last updated 2026-10-20)
+
+All decisions approved: C1–C13 including the optional C12/C13; delete the old experiments at the end (d.4); `src/` is
+the package (no `intersection_rl` level); all installs in `setup.sh`; checkpoints are not committed (only `.sha256`).
+
+| Task | Status | Commit / notes |
+|---|---|---|
+| 0 Preparation | ✅ done | `4eef27c`: docs, RESULTS, exp7 `default_config.json` restored to the reference config. Reference checkpoint sha256 `df294118…5742`. **Back up the `.tar` outside the repo (still open, on you).** |
+| a Functional tests on legacy | ✅ done | `cb6ae0b`: `tests/adapters/legacy.py`, `tests/golden/record_golden.py`, goldens in `tests/golden/data/`, FT-1…FT-10 pass on legacy twice (FT-10 with `--run-slow`) |
+| b Unit tests | ✅ done | `db95fa5`: shared unit tests (pass on legacy) + new-only tests C1, C3–C12 |
+| c Migration | 🟡 code written, **not finished** | Task c commit (WIP): all of `src/` (common, simulation, models, train, evaluate, visualize, debug), `pyproject.toml`, pinned `requirements.txt`, root `setup.sh`, `.gitignore`, `tests/adapters/new.py`. Local checkpoint copied to `src/models/checkpoints/exp7_reference.tar` (git-ignored) |
+| d Verification | 🟡 partly | `pytest --impl new`: **51 passed** (all goldens exact). `pytest --impl legacy` still green (28 passed). Not yet: FT-10 slow on new, FT-11 retrain, d.4–d.6 |
+
+### Pick up here
+
+1. **c, remaining**
+   - Run `./setup.sh` once (without `--clean`) to check the new script end to end. It's written but **not executed yet**.
+   - Try each CLI once by hand: `python -m src.evaluate.evaluate --reference --episodes 20`, `--policy random`,
+     `python -m src.visualize.demo --episodes 1`, `python -m src.debug.trace --seed 3`,
+     `python -m src.train.train --episodes 5 --no-demo`. The tests cover the functions behind them, not the CLI wiring.
+   - Update `CODE_STRUCTURE.MD` for two things that changed during implementation: `train` imports `visualize.plotting`
+     (for the live training plot), and `evaluate.json` holds `demo_episodes`.
+2. **d.2** `pytest --impl new --run-slow` (FT-10, about 5 min).
+3. **d.3** FT-11: `python -m src.train.train` (10 000 episodes, about 2 h on GPU), then
+   `python -m src.evaluate.evaluate --checkpoint runs/training/<run>/checkpoint-final.tar`. Target: crash ≤ 10 %,
+   arrive ≥ 58 %.
+4. **d.4** Delete `experiments/`, `ExperimentDocumentation/` (move `HighLevelDepiction.md` + its clips to
+   `documentation/archive/`), `example.py`, `intersection_debug.html`, `temperature_decay.png`. Remove the legacy entries from
+   `.gitignore` and the legacy path from `tests/conftest.py: CHECKPOINT_CANDIDATES`. Then `pytest`.
+5. **d.5** Docs: `CODE_STRUCTURE.MD` status → current, `README.md`, rewrite `CLAUDE.md`, change the default of `--impl` in
+   `tests/conftest.py` to `new`.
+6. **d.6** Test retention (§5): delete `tests/adapters/legacy.py` and `tests/golden/record_golden.py`'s legacy dependency,
+   keep unit and smoke tests.
+
+### Things learned during implementation (keep in mind)
+
+- highway-env **replaces `env.action_space` with a new unseeded object on every reset**. Seed and keep a reference to
+  the space object, as `evaluate.run_evaluation` does, or random-policy runs aren't reproducible.
+- rl-agents `Evaluation.reset()` never seeds the env; `train.train()` seeds it once up front (C6).
+- The setuptools editable install uses a meta-path finder that ranks *below* `sys.path`, so `--impl legacy` still
+  imports the legacy `src` (the adapter asserts this). Keep it that way until d.4.
+- Goldens are recorded with `device: cpu`; CPU and GPU give different (each reproducible) training results.
+- Run the suite with: `source venv/bin/activate && pytest --impl new` (about 2 min), `--run-slow` for FT-10.
 
 ---
 

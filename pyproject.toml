@@ -1,3 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "intersection-rl"
+version = "0.1.0"
+description = "Ego-attention DQN for longitudinal control at an unsignalized intersection (experiment 7)"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["src", "src.*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"

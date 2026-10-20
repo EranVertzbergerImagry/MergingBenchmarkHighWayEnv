@@ -1,93 +1,122 @@
 #!/bin/bash
 #
-# Highway-env Environment Setup Script
-# Removes existing venv, creates a fresh one, installs dependencies, and tests.
+# One-stop environment setup: virtualenv, pinned dependencies, rl-agents compatibility patches,
+# editable install of this package, smoke test.
 #
+#   ./setup.sh           create venv/ if missing, install / update everything
+#   ./setup.sh --clean   delete venv/ first and rebuild from scratch
+#
+set -e
 
-set -e  # Exit on any error
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV="$ROOT/venv"
+PYTHON_BIN="${PYTHON_BIN:-python3.10}"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV_DIR="$SCRIPT_DIR/venv"
-
-echo "=== Highway-env Setup Script ==="
-echo ""
-
-# Step 1: Remove existing virtual environment
-if [ -d "$VENV_DIR" ]; then
-    echo "[1/5] Removing existing virtual environment..."
-    rm -rf "$VENV_DIR"
-    echo "      Done."
-else
-    echo "[1/5] No existing virtual environment found."
+if [ "$1" == "--clean" ] && [ -d "$VENV" ]; then
+    echo "[0/5] Removing $VENV"
+    rm -rf "$VENV"
 fi
 
-# Step 2: Create new virtual environment
-echo "[2/5] Creating new virtual environment..."
-python3 -m venv "$VENV_DIR"
-echo "      Done."
+if [ ! -d "$VENV" ]; then
+    echo "[1/5] Creating virtualenv with $PYTHON_BIN"
+    "$PYTHON_BIN" -m venv "$VENV"
+else
+    echo "[1/5] Using existing virtualenv $VENV"
+fi
+source "$VENV/bin/activate"
 
-# Step 3: Install dependencies
-echo "[3/5] Installing dependencies..."
-source "$VENV_DIR/bin/activate"
+echo "[2/5] Installing pinned dependencies (requirements.txt)"
 pip install --upgrade pip --quiet
-pip install -r "$SCRIPT_DIR/requirements.txt" --quiet
-echo "      Done."
+pip install -r "$ROOT/requirements.txt" --quiet
 
-# Step 4: Test basic environment
-echo "[4/5] Testing basic environment..."
-python3 -c "
+echo "[3/5] Patching rl-agents for gymnasium 1.x / NumPy 2 / gymnasium wrappers"
+python - <<'PY'
+import importlib.util
+import pathlib
+
+rl = pathlib.Path(importlib.util.find_spec("rl_agents").submodule_search_locations[0])
+
+
+def patch(path, replacements, label):
+    src = path.read_text()
+    new = src
+    for old, repl in replacements:
+        if old in new and repl not in new:
+            new = new.replace(old, repl)
+    if new != src:
+        path.write_text(new)
+        print(f"      patched {label}")
+    else:
+        print(f"      {label}: already patched")
+
+
+# 1. capped_cubic_video_schedule was removed from gymnasium.wrappers in gymnasium 1.x
+patch(rl / "trainer" / "evaluation.py", [(
+    "from gymnasium.wrappers import RecordVideo, RecordEpisodeStatistics, capped_cubic_video_schedule",
+    "from gymnasium.wrappers import RecordVideo, RecordEpisodeStatistics\n"
+    "try:\n"
+    "    from gymnasium.wrappers import capped_cubic_video_schedule\n"
+    "except ImportError:\n"
+    "    def capped_cubic_video_schedule(episode_id: int) -> bool:\n"
+    "        if episode_id < 1000:\n"
+    "            return int(round(episode_id ** (1.0 / 3))) ** 3 == episode_id\n"
+    "        else:\n"
+    "            return episode_id % 1000 == 0",
+)], "trainer/evaluation.py (video schedule)")
+
+# 2. gym.logger.INFO / set_level were removed in gymnasium 1.x
+patch(rl / "trainer" / "logger.py", [
+    ("def configure(config={}, gym_level=gym.logger.INFO):",
+     'def configure(config={}, gym_level=getattr(gym.logger, "INFO", __import__("logging").INFO)):'),
+    ("    gym.logger.set_level(gym_level)",
+     "    if hasattr(gym.logger, 'set_level'):\n"
+     "        gym.logger.set_level(gym_level)\n"
+     "    elif hasattr(gym.logger, 'min_level'):\n"
+     "        gym.logger.min_level = gym_level"),
+], "trainer/logger.py")
+
+# 3. np.infty was removed in NumPy 2.0
+count = 0
+for py in rl.rglob("*.py"):
+    src = py.read_text()
+    if "np.infty" in src:
+        py.write_text(src.replace("np.infty", "np.inf"))
+        count += 1
+print(f"      np.infty -> np.inf in {count} file(s)" if count else "      np.infty: already patched")
+
+# 4. the attention overlay must reach the env through gymnasium wrappers
+patch(rl / "agents" / "deep_q_network" / "graphics.py", [
+    ("agent.env.observation_type", "agent.env.unwrapped.observation_type"),
+    ("agent.env.vehicle", "agent.env.unwrapped.vehicle"),
+    ("agent.env.road", "agent.env.unwrapped.road"),
+], "agents/deep_q_network/graphics.py")
+PY
+
+echo "[4/5] Installing this package in editable mode (import src)"
+pip install -e "$ROOT" --no-deps --quiet
+
+echo "[5/5] Smoke test"
+python - <<'PY'
 import gymnasium as gym
-import highway_env
 
-env = gym.make('highway-v0', render_mode='rgb_array')
-obs, info = env.reset()
+import src  # noqa: F401  registers intersection-random-spawn-v0
+from src.models.models import REFERENCE_CHECKPOINT, verify_checksum
+from src.simulation.env_factory import make_env
+from src.common.config import load_config
 
-for _ in range(5):
-    action = env.action_space.sample()
-    obs, reward, terminated, truncated, info = env.step(action)
-
-env.close()
-print('      Basic test passed!')
-"
-
-# Step 5: Test video recording
-echo "[5/5] Testing video recording..."
-python3 -c "
-import gymnasium as gym
-from gymnasium.wrappers import RecordVideo
-import highway_env
-import shutil
-import os
-
-# Clean test folder
-test_folder = 'test_video'
-if os.path.exists(test_folder):
-    shutil.rmtree(test_folder)
-
-env = gym.make('highway-v0', render_mode='rgb_array')
-env = RecordVideo(env, video_folder=test_folder, episode_trigger=lambda e: True)
-env.unwrapped.set_record_video_wrapper(env)
-
-obs, info = env.reset()
+env = make_env(load_config()["env"])
+obs, _ = env.reset(seed=0)
 for _ in range(3):
-    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+    obs, *_ = env.step(env.action_space.sample())
 env.close()
-
-# Verify video was created
-videos = [f for f in os.listdir(test_folder) if f.endswith('.mp4')]
-assert len(videos) > 0, 'No video file created'
-
-# Clean up
-shutil.rmtree(test_folder)
-print('      Video recording test passed!')
-"
+print(f"      environment OK, observation shape {obs.shape}")
+if REFERENCE_CHECKPOINT.exists():
+    print(f"      reference checkpoint OK (sha256 verified: {verify_checksum(REFERENCE_CHECKPOINT)})")
+else:
+    print(f"      NOTE: reference checkpoint missing, copy it to {REFERENCE_CHECKPOINT}")
+PY
 
 echo ""
-echo "=== Setup Complete ==="
-echo ""
-echo "To activate the environment:"
-echo "  source $VENV_DIR/bin/activate"
-echo ""
-echo "Examples:"
-echo "  python example.py              # Basic highway example"
-echo "  python example_intersection.py # Intersection with video recording"
+echo "Done. Activate with:  source venv/bin/activate"
+echo "Then e.g.:            python -m src.evaluate.evaluate --reference --episodes 100"
+echo "                      pytest"
