@@ -5,9 +5,7 @@
 *.egg-info
 # trained checkpoints stay local; only their .sha256 sidecars are versioned
 *.tar
-# legacy layout (removed after migration)
-/videos
-**/data
-!tests/golden/data/
 *.csv
 !documentation/performance_documentation/*.csv
+# local leftovers of the pre-migration experiments (run data, checkpoints, videos); not part of the repo
+/experiments/

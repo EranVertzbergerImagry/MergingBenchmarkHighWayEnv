@@ -5,9 +5,6 @@ import numpy as np
 import pytest
 import torch
 
-pytestmark = pytest.mark.new_only
-
-
 def test_random_evaluation_seeding(ref_config):
     from src.evaluate.evaluate import run_evaluation
     a = run_evaluation(ref_config["env"], None, 5, seed_base=0)

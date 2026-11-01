@@ -76,14 +76,12 @@ def test_reward_equals_parent_intersection_reward(impl, ref_config):
         env.close()
 
 
-@pytest.mark.new_only
 def test_wrong_destination_override_removed():
     from src.simulation.random_spawn_intersection import RandomSpawnIntersectionEnv
     assert RandomSpawnIntersectionEnv._agent_reward is IntersectionEnv._agent_reward
     assert "wrong_destination_reward" not in RandomSpawnIntersectionEnv.default_config()
 
 
-@pytest.mark.new_only
 def test_gym_id_registered_from_any_cwd(tmp_path):
     """C10: the env id works after `import src`, whatever the working directory."""
     code = "import gymnasium as gym, src; env = gym.make('intersection-random-spawn-v0'); print(type(env.unwrapped).__name__)"

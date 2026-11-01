@@ -1,54 +1,35 @@
 # Migration Plan: Experiment 7 → Clean Structure
 
-> **Status: APPROVED 2026-10-20, in progress.** See [§0 Progress](#0-progress) for where to pick up.
-> Companion documents: [`code_mapping.MD`](code_mapping.MD) (current state), [`CODE_STRUCTURE.MD`](CODE_STRUCTURE.MD) (target state),
+> **Status: COMPLETE except the FT-11 re-training check (run by you, see TESTING.MD §3).** Progress: [§0](#0-progress).
+> Companion documents: [`code_mapping.MD`](code_mapping.MD) (pre-migration snapshot), [`CODE_STRUCTURE.MD`](CODE_STRUCTURE.MD) (current structure),
 > [`performance_documentation/RESULTS.MD`](performance_documentation/RESULTS.MD) (baseline numbers).
 
 ---
 
-## 0. Progress (last updated 2026-10-20)
+## 0. Progress (last updated 2026-11-01)
 
 All decisions approved: C1–C13 including the optional C12/C13; delete the old experiments at the end (d.4); `src/` is
 the package (no `intersection_rl` level); all installs in `setup.sh`; checkpoints are not committed (only `.sha256`).
 
-| Task | Status | Commit / notes |
+| Task | Status | Notes |
 |---|---|---|
-| 0 Preparation | ✅ done | `4eef27c`: docs, RESULTS, exp7 `default_config.json` restored to the reference config. Reference checkpoint sha256 `df294118…5742`. **Back up the `.tar` outside the repo (still open, on you).** |
-| a Functional tests on legacy | ✅ done | `9b516c6`: `tests/adapters/legacy.py`, `tests/golden/record_golden.py`, goldens in `tests/golden/data/`, FT-1…FT-10 pass on legacy twice (FT-10 with `--run-slow`) |
-| b Unit tests | ✅ done | `db95fa5`: shared unit tests (pass on legacy) + new-only tests C1, C3–C12 |
-| c Migration | 🟡 code written, **not finished** | `c47c93e` (WIP): all of `src/` (common, simulation, models, train, evaluate, visualize, debug), `pyproject.toml`, pinned `requirements.txt`, root `setup.sh`, `.gitignore`, `tests/adapters/new.py`. Local checkpoint copied to `src/models/checkpoints/exp7_reference.tar` (git-ignored) |
-| d Verification | 🟡 partly | `pytest --impl new`: **51 passed** (all goldens exact). `pytest --impl legacy` still green (28 passed). Not yet: FT-10 slow on new, FT-11 retrain, d.4–d.6 |
+| 0 Preparation | ✅ | `4eef27c`. **Back up `src/models/checkpoints/exp7_reference.tar` outside the repo (on you).** |
+| a Functional tests on legacy | ✅ | `9b516c6`. FT-1…FT-10 passed on the legacy code twice |
+| b Unit tests | ✅ | `db95fa5` |
+| c Migration | ✅ | `c47c93e`, `00636cb`. All CLIs exercised by hand. `setup.sh` verified end to end; its patch step verified on pristine upstream rl-agents files (this found and fixed a bug: the old guard skipped `graphics.py` on fresh installs) |
+| d.1/d.2 Tests on new code | ✅ | `pytest --run-slow`: 52/52 before d.6; after d.6, `pytest`: 50 passed + 1 slow skipped |
+| d.3 FT-11 full re-training | ⏳ **your run** | Command and pass criteria: `TESTING.MD` §3 (~2 h GPU) |
+| d.4 Remove legacy | ✅ | `experiments/`, `example.py`, `intersection_debug.html`, `temperature_decay.png` removed from git; `HighLevelDepiction.md` + clips → `documentation/archive/`. About 3.2 GB of **git-ignored local run data remains on disk in `experiments/`** (ignored via `/experiments/`). Archive or delete it as you like |
+| d.5 Docs | ✅ | `README.md`, `CLAUDE.md`, `CODE_STRUCTURE.MD` (current), `TESTING.MD`, RESULTS paths |
+| d.6 Test retention | ✅ | Removed `tests/adapters/legacy.py`, the `--impl` switch, `new_only` markers and the legacy-oracle test. Kept unit, functional and golden tests. The recorder now runs on the new code and reproduces every committed golden **bit-for-bit** (verified) |
 
-### Pick up here
-
-1. **c, remaining**
-   - Run `./setup.sh` once (without `--clean`) to check the new script end to end. It's written but **not executed yet**.
-   - Try each CLI once by hand: `python -m src.evaluate.evaluate --reference --episodes 20`, `--policy random`,
-     `python -m src.visualize.demo --episodes 1`, `python -m src.debug.trace --seed 3`,
-     `python -m src.train.train --episodes 5 --no-demo`. The tests cover the functions behind them, not the CLI wiring.
-   - Update `CODE_STRUCTURE.MD` for two things that changed during implementation: `train` imports `visualize.plotting`
-     (for the live training plot), and `evaluate.json` holds `demo_episodes`.
-2. **d.2** `pytest --impl new --run-slow` (FT-10, about 5 min).
-3. **d.3** FT-11: `python -m src.train.train` (10 000 episodes, about 2 h on GPU), then
-   `python -m src.evaluate.evaluate --checkpoint runs/training/<run>/checkpoint-final.tar`. Target: crash ≤ 10 %,
-   arrive ≥ 58 %.
-4. **d.4** Delete `experiments/`, `ExperimentDocumentation/` (move `HighLevelDepiction.md` + its clips to
-   `documentation/archive/`), `example.py`, `intersection_debug.html`, `temperature_decay.png`. Remove the legacy entries from
-   `.gitignore` and the legacy path from `tests/conftest.py: CHECKPOINT_CANDIDATES`. Then `pytest`.
-5. **d.5** Docs: `CODE_STRUCTURE.MD` status → current, `README.md`, rewrite `CLAUDE.md`, change the default of `--impl` in
-   `tests/conftest.py` to `new`.
-6. **d.6** Test retention (§5): delete `tests/adapters/legacy.py` and `tests/golden/record_golden.py`'s legacy dependency,
-   keep unit and smoke tests.
-
-### Things learned during implementation (keep in mind)
+### Things learned during implementation
 
 - highway-env **replaces `env.action_space` with a new unseeded object on every reset**. Seed and keep a reference to
-  the space object, as `evaluate.run_evaluation` does, or random-policy runs aren't reproducible.
+  the space object, as `evaluate.run_evaluation` does.
 - rl-agents `Evaluation.reset()` never seeds the env; `train.train()` seeds it once up front (C6).
-- The setuptools editable install uses a meta-path finder that ranks *below* `sys.path`, so `--impl legacy` still
-  imports the legacy `src` (the adapter asserts this). Keep it that way until d.4.
 - Goldens are recorded with `device: cpu`; CPU and GPU give different (each reproducible) training results.
-- Run the suite with: `source venv/bin/activate && pytest --impl new` (about 2 min), `--run-slow` for FT-10.
+- Destination draws for seeds 0–19 happen to be skewed (14× `o3`), identical in legacy; balanced over 200 seeds.
 
 ---
 

@@ -1,6 +1,7 @@
 # Code Mapping — Experiment 7 (legacy layout)
 
-Snapshot of branch `cleanup_12_10_26` @ `4bf770c`, 2026-10-12.
+> **Historical snapshot** of the pre-migration code (branch `cleanup_12_10_26` @ `4bf770c`, 2026-10-12). The files it
+> refers to under `experiments/` were removed from the repo during the migration; see `CODE_STRUCTURE.MD` for the current layout.
 
 This maps **every piece of functionality experiment 7 needs**, says **where it lives** (our source or the
 virtual env), and lists **what can be erased safely**.

@@ -1,7 +1,8 @@
 # Code Structure
 
-> **Status: PROPOSED, pending approval.** This describes the target layout after migration. The current (legacy)
-> layout is mapped in [`code_mapping.MD`](code_mapping.MD). Each new location is traced back to its legacy source.
+> **Status: CURRENT** (migration completed 2026-11-01). The "Legacy source" columns trace every piece back to the
+> pre-migration experiment-7 code, which is mapped in [`code_mapping.MD`](code_mapping.MD) (historical snapshot).
+> How to test: [`TESTING.MD`](TESTING.MD).
 
 ## Layout
 
@@ -40,12 +41,12 @@ ExperimentingWithHighwayEnv/
 │   │   └── viewer.py
 │   └── debug/
 │       └── trace.py
-├── tests/                             # kept or removed after migration: see MIGRATION_PLAN §5
-│   ├── conftest.py                    # --impl legacy|new adapter, fixtures, markers (slow, display)
-│   ├── adapters/                      # legacy.py / new.py: same API over both code bases
+├── tests/                             # see TESTING.MD
+│   ├── conftest.py                    # fixtures (reference config / checkpoint), markers (slow, display)
+│   ├── adapters/new.py                # thin test API over src
 │   ├── unit/
 │   ├── functional/
-│   └── golden/                        # outputs recorded from the LEGACY code (ground truth)
+│   └── golden/                        # record_golden.py + data/ recorded from the pre-migration code
 ├── runs/                              # git-ignored; every train/evaluate/demo output goes here
 ├── documentation/
 │   ├── CODE_STRUCTURE.MD              # this file
@@ -111,7 +112,7 @@ ExperimentingWithHighwayEnv/
 
 | Functionality | Location | Legacy source |
 |---|---|---|
-| Per-step trace of an episode: observation, Q-values, action, reward, outcome, attention weights → `.npz` | `trace.py` | new (also produces the golden files for regression tests) |
+| Per-step trace of an episode: observation, Q-values, action, reward, outcome, attention weights → `.npz` | `trace.py` | new |
 
 ### `common/`: shared plumbing.
 

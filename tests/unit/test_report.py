@@ -4,9 +4,6 @@ import json
 
 import pytest
 
-pytestmark = pytest.mark.new_only
-
-
 def row(i, outcome, dest, reward, entry="o0"):
     return {"episode": i, "seed": 100 + i, "steps": 10, "reward": reward, "crashed": outcome == "crashed",
             "arrived": outcome == "arrived", "outcome": outcome, "destination": dest, "entry": entry}

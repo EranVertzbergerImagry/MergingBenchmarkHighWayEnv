@@ -21,13 +21,13 @@ The episode ends on **arrival** (≥ 25 m into the exit lane), on **crash**, or 
 | Policy | uniform random action each step | DQN + EgoAttentionNetwork (2 heads, 64-d), greedy |
 | Observation | — | 15 vehicles × 9 features `[presence, x, y, vx, vy, cos_h, sin_h, cos_d, sin_d]`, rotated into the ego frame |
 | Training | — | 10 000 episodes, south entry, random destination, ε-greedy τ = 15 000, γ = 0.95 |
-| Checkpoint | — | `experiments/7_Social_attention_generalization/data/runs/2026-03-10_11-18-09_ego_attention_2h_random_dest_ego_centric_reference/checkpoint-final.tar` |
+| Checkpoint | — | `src/models/checkpoints/exp7_reference.tar` (local only, sha256 `df294118…5742`; originally run `2026-03-10_11-18-09_…_reference/checkpoint-final.tar`) |
 
 **Same environment for both**: `intersection-random-spawn-v0`, `spawn_entry = 0` (south), random destination,
 `initial_vehicle_count = 10`, `spawn_probability = 0.6`, `duration = 13 s`, `policy_frequency = 1 Hz`,
 rewards: collision −5 / high speed +1 / arrived +1.
 
-> The random-policy baseline in `ExperimentDocumentation/HighLevelDepiction.md` (≈ 55 % crash / 45 % arrive) came
+> The random-policy baseline in `documentation/archive/HighLevelDepiction.md` (≈ 55 % crash / 45 % arrive) came
 > from experiment 1's environment (fixed left turn, 100 s, 5 Hz, modified IDM), so it **isn't comparable**. The
 > random baseline below was re-measured on 2026-10-12 in exactly the experiment-7 environment.
 
@@ -108,5 +108,7 @@ action `SLOWER / IDLE / FASTER` with `v` = Q-value and `p` = greedy selection pr
 | `exp7_reference_evaluation_1000ep.csv` | Per-episode results of the model (evaluation of 2026-03-10, unseeded) |
 | `random_policy_evaluation_1000ep.csv` | Per-episode results of the random policy (2026-10-12, env seeds 0–999, action-space seed 0) |
 
-Note: `*.csv` is currently git-ignored. These two files need a `.gitignore` exception to be committed (part of the
-migration plan).
+Reproduce with `python -m src.evaluate.evaluate --reference` and `python -m src.evaluate.evaluate --policy random`
+Both commands are seeded and repeatable. Expect small differences from the tables above, which were measured before
+seeding was fixed: the model run was unseeded, and the random run's action sampling was not fully seeded (highway-env
+replaces the action space on every reset). See `documentation/TESTING.MD`.

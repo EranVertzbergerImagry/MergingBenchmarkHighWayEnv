@@ -1,8 +1,0 @@
-{
-  "base_config": "ego_attention.json",
-  "model": {
-    "attention_layer": {
-      "heads": 2
-    }
-  }
-}

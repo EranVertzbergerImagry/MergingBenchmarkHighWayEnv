@@ -1,7 +1,7 @@
-"""Adapter over the migrated ``src`` package, exposing the same API as ``adapters.legacy``.
+"""Thin test API over the ``src`` package (the same API the pre-migration code was tested through).
 
-Results are converted to the legacy shapes only where the golden files store legacy formats
-(evaluation rows / summary percentages rounded as the legacy CSV did).
+Evaluation results are converted to the shape the golden files store, which is the format of the
+pre-migration evaluation CSV (percentages rounded with ``f"{x:.0f}"``).
 """
 import copy
 from pathlib import Path

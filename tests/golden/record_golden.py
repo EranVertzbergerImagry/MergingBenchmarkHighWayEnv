@@ -1,9 +1,10 @@
-"""Record the golden reference outputs from the LEGACY implementation.
+"""Re-record the golden reference outputs.
 
     python tests/golden/record_golden.py [--only NAME ...]
 
-Run this only on the legacy code (or deliberately, after an intended behaviour change). Outputs go to
-tests/golden/data/. Needs the reference checkpoint (see tests/conftest.py).
+The committed goldens were recorded from the original experiment-7 code before the migration. Re-record ONLY after
+an intended behaviour change (env, reward, observation, network, training procedure), review the diff of the
+tests that changed, and commit the new files together with that change. Needs the reference checkpoint.
 """
 import argparse
 import sys
@@ -18,7 +19,7 @@ import torch  # noqa: E402
 
 import conftest  # noqa: E402
 import helpers as H  # noqa: E402
-from adapters import legacy as impl  # noqa: E402
+from adapters import new as impl  # noqa: E402
 
 
 def load_reference():

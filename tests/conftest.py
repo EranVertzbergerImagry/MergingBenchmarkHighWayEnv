@@ -1,8 +1,8 @@
 """Shared pytest configuration.
 
-The same tests run against two implementations, selected with ``--impl``:
-  legacy  experiments/7_Social_attention_generalization (the oracle the goldens were recorded from)
-  new     the migrated ``src`` package
+Tests talk to the code through ``adapters/new.py`` (a thin API over ``src``). The golden files in
+``golden/data`` were recorded from the original experiment-7 code before the migration; the tests assert the
+migrated code still reproduces them exactly.
 """
 import copy
 import hashlib
@@ -21,37 +21,27 @@ TESTS_DIR = Path(__file__).resolve().parent
 REPO_DIR = TESTS_DIR.parent
 GOLDEN_DIR = TESTS_DIR / "golden" / "data"
 
-CHECKPOINT_CANDIDATES = [
-    REPO_DIR / "src" / "models" / "checkpoints" / "exp7_reference.tar",
-    REPO_DIR / "experiments" / "7_Social_attention_generalization" / "data" / "runs"
-    / "2026-03-10_11-18-09_ego_attention_2h_random_dest_ego_centric_reference" / "checkpoint-final.tar",
-]
+CHECKPOINT_CANDIDATES = [REPO_DIR / "src" / "models" / "checkpoints" / "exp7_reference.tar"]
 
 
 def pytest_addoption(parser):
-    parser.addoption("--impl", choices=["legacy", "new"], default=os.environ.get("TEST_IMPL", "legacy"),
-                     help="Implementation under test")
     parser.addoption("--run-slow", action="store_true", help="Also run tests marked slow")
 
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: long-running regression test (needs --run-slow)")
     config.addinivalue_line("markers", "display: needs pygame display (runs headless with SDL dummy driver)")
-    config.addinivalue_line("markers", "new_only: tests behaviour that exists only in the migrated code")
 
 
 def pytest_collection_modifyitems(config, items):
-    impl = config.getoption("--impl")
     for item in items:
         if "slow" in item.keywords and not config.getoption("--run-slow"):
             item.add_marker(pytest.mark.skip(reason="slow test, use --run-slow"))
-        if "new_only" in item.keywords and impl != "new":
-            item.add_marker(pytest.mark.skip(reason="exists only in the migrated code (--impl new)"))
 
 
 @pytest.fixture(scope="session")
-def impl(pytestconfig):
-    return importlib.import_module(f"adapters.{pytestconfig.getoption('--impl')}")
+def impl():
+    return importlib.import_module("adapters.new")
 
 
 @pytest.fixture

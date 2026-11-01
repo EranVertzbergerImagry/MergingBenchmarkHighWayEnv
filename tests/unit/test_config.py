@@ -5,8 +5,6 @@ import pytest
 
 import helpers as H
 
-pytestmark = pytest.mark.new_only
-
 EXPLICIT_ENV_KEYS = {"action", "policy_frequency", "simulation_frequency"}            # C4
 EXPLICIT_AGENT_KEYS = {"optimizer", "double", "loss_function", "device"}              # rl-agents defaults
 RL_AGENTS_DEFAULTS = {"optimizer": {"type": "ADAM", "lr": 5e-4, "weight_decay": 0, "k": 5},
