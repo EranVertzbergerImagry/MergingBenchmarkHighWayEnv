@@ -97,7 +97,7 @@ ExperimentingWithHighwayEnv/
 |---|---|---|
 | CLI: evaluate a checkpoint **or** `--policy random`; seeded episodes; `--random-spawn`; optional `policy_frequency` override | `evaluate.py` | `train.py: run_episodes/evaluate_agent`, `experiments/1_no_policy` |
 | Summary + per-destination (and per-entry) statistics; writes `episodes.csv` + `summary.json` | `report.py` | `train.py: evaluate_agent` |
-| Episodes, seeds, spawn mode | `evaluate.json` | `default_config.json` `eval_episodes` |
+| Episodes, first seed (`seed_base`), number of demo episodes | `evaluate.json` | `default_config.json` `eval_episodes`, `demo_episodes` |
 
 ### `visualize/`: looking.
 
@@ -128,8 +128,9 @@ ExperimentingWithHighwayEnv/
 common  ←  simulation  ←  models  ←  train / evaluate / visualize / debug
 ```
 
-`simulation` never imports `models` or `train`. `train`, `evaluate`, `visualize` and `debug` don't import each other;
-they share code only through `common`, `simulation` and `models`.
+`simulation` never imports `models` or `train`. `evaluate`, `visualize` and `debug` don't import each other, and none
+of them imports `train`. One sanctioned exception: `train` uses `visualize.plotting` for the live training plot, and
+its CLI calls `evaluate` and `visualize.demo` after training.
 
 ## Third-party code (in `venv/`, not ours)
 

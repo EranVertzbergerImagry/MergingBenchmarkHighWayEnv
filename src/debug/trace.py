@@ -36,12 +36,13 @@ def trace_episode(env, agent, seed):
 def format_trace(trace, top=3):
     lines = [f"seed {trace['seed']}: {trace['entry']} -> {trace['destination']}: {trace['outcome'].upper()} "
              f"after {trace['steps']} steps, return {trace['reward']:.2f}",
-             f"{'step':>4} {'action':<7} {'Q[SLOWER, IDLE, FASTER]':<26} {'reward':>7}  top attention (vehicle: x, y)"]
+             f"{'step':>4} {'action':<7} {'Q[SLOWER, IDLE, FASTER]':<26} {'reward':>7}  top attention (vehicle(x, y) = weight; ego = row 0)"]
     for t in range(trace["steps"]):
         obs, att = trace["obs"][t], trace["attention"][t].mean(axis=0).ravel()  # average over heads
         present = np.flatnonzero(obs[:, 0] >= 0.5)
         ranked = present[np.argsort(-att[present])][:top]
-        focus = ", ".join(f"v{i}({obs[i, 1]:+.2f},{obs[i, 2]:+.2f})={att[i]:.2f}" for i in ranked)
+        focus = ", ".join(f"{'ego' if i == 0 else f'v{i}'}({obs[i, 1]:+.2f},{obs[i, 2]:+.2f})={att[i]:.2f}"
+                          for i in ranked)
         q = ", ".join(f"{v:+.2f}" for v in trace["q"][t])
         lines.append(f"{t:>4} {ACTIONS[trace['actions'][t]]:<7} [{q}]{'':<4} {trace['rewards'][t]:>7.2f}  {focus}")
     return "\n".join(lines)

@@ -33,16 +33,17 @@ echo "[3/5] Patching rl-agents for gymnasium 1.x / NumPy 2 / gymnasium wrappers"
 python - <<'PY'
 import importlib.util
 import pathlib
+import re
 
 rl = pathlib.Path(importlib.util.find_spec("rl_agents").submodule_search_locations[0])
 
 
 def patch(path, replacements, label):
+    """Apply (regex, replacement) pairs. Each regex no longer matches once applied, so re-running is a no-op."""
     src = path.read_text()
     new = src
-    for old, repl in replacements:
-        if old in new and repl not in new:
-            new = new.replace(old, repl)
+    for pattern, repl in replacements:
+        new = re.sub(pattern, lambda _: repl, new, flags=re.M)
     if new != src:
         path.write_text(new)
         print(f"      patched {label}")
@@ -52,7 +53,7 @@ def patch(path, replacements, label):
 
 # 1. capped_cubic_video_schedule was removed from gymnasium.wrappers in gymnasium 1.x
 patch(rl / "trainer" / "evaluation.py", [(
-    "from gymnasium.wrappers import RecordVideo, RecordEpisodeStatistics, capped_cubic_video_schedule",
+    r"^from gymnasium\.wrappers import RecordVideo, RecordEpisodeStatistics, capped_cubic_video_schedule$",
     "from gymnasium.wrappers import RecordVideo, RecordEpisodeStatistics\n"
     "try:\n"
     "    from gymnasium.wrappers import capped_cubic_video_schedule\n"
@@ -66,9 +67,9 @@ patch(rl / "trainer" / "evaluation.py", [(
 
 # 2. gym.logger.INFO / set_level were removed in gymnasium 1.x
 patch(rl / "trainer" / "logger.py", [
-    ("def configure(config={}, gym_level=gym.logger.INFO):",
+    (r"^def configure\(config=\{\}, gym_level=gym\.logger\.INFO\):$",
      'def configure(config={}, gym_level=getattr(gym.logger, "INFO", __import__("logging").INFO)):'),
-    ("    gym.logger.set_level(gym_level)",
+    (r"^    gym\.logger\.set_level\(gym_level\)$",
      "    if hasattr(gym.logger, 'set_level'):\n"
      "        gym.logger.set_level(gym_level)\n"
      "    elif hasattr(gym.logger, 'min_level'):\n"
@@ -86,9 +87,9 @@ print(f"      np.infty -> np.inf in {count} file(s)" if count else "      np.inf
 
 # 4. the attention overlay must reach the env through gymnasium wrappers
 patch(rl / "agents" / "deep_q_network" / "graphics.py", [
-    ("agent.env.observation_type", "agent.env.unwrapped.observation_type"),
-    ("agent.env.vehicle", "agent.env.unwrapped.vehicle"),
-    ("agent.env.road", "agent.env.unwrapped.road"),
+    (r"agent\.env\.observation_type", "agent.env.unwrapped.observation_type"),
+    (r"agent\.env\.vehicle", "agent.env.unwrapped.vehicle"),
+    (r"agent\.env\.road", "agent.env.unwrapped.road"),
 ], "agents/deep_q_network/graphics.py")
 PY
 
