@@ -1,43 +1,55 @@
-# Project: Intersection RL (experiment 7 codebase)
+# Project: Intersection RL
 
-DQN with rl-agents' `EgoAttentionNetwork` controls the longitudinal motion (SLOWER / IDLE / FASTER) of an ego vehicle
-crossing an unsignalized 4-way intersection (highway-env) to a random exit. Reference model: 7 % crash / 63 % arrive
-vs. 29.9 % / 26.8 % for a random policy (`documentation/performance_documentation/RESULTS.MD`).
+Reinforcement learning for the **longitudinal control** of an autonomous vehicle crossing an **unsignalized 4-way
+intersection** in dense IDM traffic. The ego drives along a fixed route to a randomly drawn exit (left, straight,
+right) and chooses SLOWER / IDLE / FASTER once per step. Simulator: [highway-env](https://github.com/Farama-Foundation/HighwayEnv).
+RL framework: [rl-agents](https://github.com/eleurent/rl-agents).
 
-The repo was narrowed to experiment 7 and restructured in Oct–Nov 2026 (branch `cleanup_12_10_26`). Experiments 1–10
-live only in git history; their story is in `documentation/archive/HighLevelDepiction.md`.
+The model is a DQN with an **ego-attention network** (Leurent & Mercat, *Social Attention for Autonomous
+Decision-Making in Dense Traffic*, 2019). It observes up to 15 vehicles × 9 features
+`[presence, x, y, vx, vy, cos_h, sin_h, cos_d, sin_d]`, rotated into the ego's heading frame, plus the ego's
+destination direction.
 
-## Layout and rules
+Current best (reference) model: **7 % crash / 63 % arrive** vs. 29.9 % / 26.8 % for a random policy. Its main weakness is
+stalling (~43 %) on left and straight turns, which is the obvious headroom for further development.
 
-- `src/` is the package (imported as `src`, installed editable by `setup.sh`). Subpackages: `simulation`, `models`,
-  `train`, `evaluate`, `visualize`, `debug`, `common`. See `documentation/CODE_STRUCTURE.MD`.
-- Dependency direction: `common ← simulation ← models ← train/evaluate/visualize/debug`. `simulation` knows nothing
-  about agents. `train` may use `visualize.plotting`; otherwise the leaf packages don't import each other.
-- Config = 4 JSON files merged by `src/common/config.py` (`env.json`, `model_conf.json`, `train.json`,
-  `evaluate.json`). Overrides may only change existing keys; add new keys to the JSON file.
-- All outputs go to `runs/` (git-ignored). Checkpoints (`*.tar`) are never committed; only `.sha256` sidecars.
-- The reference checkpoint is `src/models/checkpoints/exp7_reference.tar` (local only, sha256 in the sidecar).
-- Environment: Python 3.10, `./setup.sh` installs pinned deps incl. rl-agents @ `84df15e` and applies 4 compatibility
-  patches to it inside `venv/` (gymnasium 1.x, NumPy 2, wrapper-aware attention graphics).
+## Where to look
 
-## Testing
+| Need | Document |
+|---|---|
+| Overview, setup, quick usage | `README.md` |
+| What is implemented where, dependency rules | `documentation/CODE_STRUCTURE.MD` |
+| Every command, option, config key; recipes (5 Hz evaluation, fine-tuning, …) | `documentation/USAGE.MD` |
+| How to run and interpret the tests; re-recording goldens | `documentation/TESTING.MD` |
+| Reference model results, per-destination breakdown, clips | `documentation/performance_documentation/RESULTS.MD` |
+| What was tried before (experiments 1–10) and why it did or didn't work | `documentation/archive/HighLevelDepiction.md` (also in git history) |
 
-`pytest` (~2 min), `pytest --run-slow` (+ 1000-episode check). Golden files in `tests/golden/data/` were recorded from
-the pre-migration code; tests assert exact reproduction. After an **intended** behaviour change, re-record with
-`python tests/golden/record_golden.py` and commit the goldens with the change. Details: `documentation/TESTING.MD`.
+## Working in this repo
 
-## Critical technical details
+- Setup: `./setup.sh`, then `source venv/bin/activate` (Python 3.10, pinned dependencies, editable install of `src`).
+- Code: the `src/` package with subpackages `simulation`, `models`, `train`, `evaluate`, `visualize`, `debug`, `common`.
+  Run commands as modules, e.g. `python -m src.evaluate.evaluate --reference`.
+- Configuration: four JSON files merged by `src/common/config.py` (`src/simulation/env.json`,
+  `src/models/model_conf.json`, `src/train/train.json`, `src/evaluate/evaluate.json`). Override per run with
+  `--set key.path=value`. Overrides may only change existing keys; add new keys to the JSON file.
+- Outputs: everything goes to `runs/` (git-ignored). Each run folder holds its resolved `config.json`.
+- Checkpoints (`*.tar`) are never committed; only `.sha256` sidecars are. The reference model lives locally at
+  `src/models/checkpoints/exp7_reference.tar`.
+- Tests: `pytest` (~2 min) after every change; `pytest --run-slow` adds a 1000-episode check. Golden files in
+  `tests/golden/data/` pin the exact behaviour of env, policy, evaluation and training. If you change behaviour on
+  purpose, re-record with `python tests/golden/record_golden.py` and commit the goldens with the change.
 
-- `action.target_speeds` must be `[0, 4.5, 9]` (explicit in `env.json`). Without it MDPVehicle falls back to
-  `[20, 25, 30]` m/s.
-- Trained at `policy_frequency: 1`, `gamma 0.95`, rewards collision −5 / high speed +1 / arrived +1.
-- rl-agents `Evaluation.reset()` never seeds the env; `src/train/train.py` seeds it once up front, which makes training
-  reproducible on a given device (CPU and GPU differ).
-- highway-env replaces `env.action_space` (unseeded) on every reset: seed and hold one space object when sampling.
-- Epsilon decay: `ε(t) = ε_final + (ε_init − ε_final)·exp(−t/τ)`, `t` counts `act()` calls (steps), τ = 15 000.
-- The ego-centric wrapper runs after highway-env normalisation and doesn't re-clip (values can leave [-1, 1]).
+## Things that are easy to get wrong
 
-## Next steps (from the experiment history)
-
-Reduce stalling on left/straight turns (~43 %), which is the main headroom. Multi-agent training (exp 8) was unstable.
-Learned environment drivers (exp 9) helped once (M1: 82 % arrive) but degraded when iterated.
+- `env.action.target_speeds` must be `[0, 4.5, 9]`; without it the ego's speed targets become 20–30 m/s.
+- The reference model was trained at `policy_frequency: 1`, `gamma 0.95`, rewards collision −5 / high speed +1 /
+  arrived +1. At 5 Hz an episode has 5× more steps, so returns aren't comparable across frequencies, and training at
+  5 Hz needs a larger gamma and a rescaled speed reward.
+- rl-agents' `Evaluation` never seeds the env; `src/train/train.py` seeds it once up front. Runs are reproducible on a
+  given device, but CPU and GPU differ.
+- highway-env replaces `env.action_space` with a new, unseeded object on every reset. Seed and keep one space object
+  when sampling random actions.
+- Single training runs vary: the same training curve can end in a more cautious or more aggressive final policy.
+  Compare training curves, and use more than one seed before drawing conclusions.
+- rl-agents is pinned to commit `84df15e`, and `setup.sh` patches it inside `venv/` (gymnasium 1.x, NumPy 2,
+  wrapper-aware attention graphics). Don't upgrade it casually.
