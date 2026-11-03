@@ -1,4 +1,4 @@
-"""RandomSpawnIntersectionEnv rules and env construction (C2, C4, C5, C10)."""
+"""RandomSpawnIntersectionEnv rules and env construction."""
 import subprocess
 import sys
 
@@ -9,7 +9,7 @@ import helpers as H
 from conftest import REPO_DIR
 
 IGNORED_KEYS = {"id", "import_module",          # bookkeeping keys the legacy factory leaked into the env config
-                "wrong_destination_reward"}     # removed on purpose (C5, unreachable)
+                "wrong_destination_reward"}     # removed on purpose (could never trigger)
 
 
 def entry_of(env):
@@ -50,7 +50,7 @@ def as_json(cfg):
 
 @pytest.mark.parametrize("render_mode,golden_key", [(None, "agent_path"), ("rgb_array", "render_path")])
 def test_env_config_matches_legacy(impl, ref_config, render_mode, golden_key):
-    """C2/C4: one factory, same resolved env config as both legacy factories."""
+    """The single env factory resolves the same env config the reference model was trained in."""
     golden = H.load_json("env_config.json")
     env = impl.make_env(ref_config["env"], render_mode=render_mode)
     assert strip(as_json(env.unwrapped.config)) == strip(golden[golden_key])
@@ -60,7 +60,7 @@ def test_env_config_matches_legacy(impl, ref_config, render_mode, golden_key):
 
 
 def test_reward_equals_parent_intersection_reward(impl, ref_config):
-    """C5: the wrong-destination override never changes the reward, so removing it is safe."""
+    """The env reward is exactly the parent IntersectionEnv reward."""
     for spawn in H.SPAWNS:
         env = impl.make_env(H.env_config_for(ref_config, spawn))
         for seed in range(10):
@@ -83,7 +83,7 @@ def test_wrong_destination_override_removed():
 
 
 def test_gym_id_registered_from_any_cwd(tmp_path):
-    """C10: the env id works after `import src`, whatever the working directory."""
+    """The env id works after `import src`, whatever the working directory."""
     code = "import gymnasium as gym, src; env = gym.make('intersection-random-spawn-v0'); print(type(env.unwrapped).__name__)"
     out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "RandomSpawnIntersectionEnv"

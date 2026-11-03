@@ -1,4 +1,4 @@
-"""C6, C8, C9, C12: evaluation seeding, demo output, checkpoint checksums, warm-start."""
+"""Evaluation seeding, checkpoint checksums, warm start, demo output."""
 import shutil
 
 import numpy as np

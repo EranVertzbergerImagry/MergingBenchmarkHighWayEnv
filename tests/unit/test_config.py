@@ -1,32 +1,39 @@
-"""C3, C4, C11: split config files, deep merge, --set overrides, CLI surface."""
+"""Config files, deep merge, --set overrides, run dirs, CLI surface."""
 import json
 
 import pytest
 
 import helpers as H
 
-EXPLICIT_ENV_KEYS = {"action", "policy_frequency", "simulation_frequency"}            # C4
-EXPLICIT_AGENT_KEYS = {"optimizer", "double", "loss_function", "device"}              # rl-agents defaults
-RL_AGENTS_DEFAULTS = {"optimizer": {"type": "ADAM", "lr": 5e-4, "weight_decay": 0, "k": 5},
-                      "double": True, "loss_function": "l2", "device": "cuda:best"}
+# Hyper-parameters the reference model (src/models/checkpoints/exp7_reference.tar) was trained with
+TRAINED_AGENT = {
+    "__class__": "<class 'rl_agents.agents.deep_q_network.pytorch.DQNAgent'>",
+    "gamma": 0.95, "n_steps": 1, "batch_size": 64, "memory_capacity": 15000, "target_update": 512,
+    "double": True, "loss_function": "l2", "device": "cuda:best",
+    "optimizer": {"type": "ADAM", "lr": 5e-4, "weight_decay": 0, "k": 5},
+    "exploration": {"method": "EpsilonGreedy", "tau": 15000, "temperature": 1.0, "final_temperature": 0.05},
+}
+MLP = {"type": "MultiLayerPerceptron", "layers": [64, 64], "reshape": False}
+TRAINED_MODEL = {
+    "type": "EgoAttentionNetwork",
+    "embedding_layer": {**MLP, "in": 9}, "others_embedding_layer": {**MLP, "in": 9},
+    "self_attention_layer": None,
+    "attention_layer": {"type": "EgoAttention", "feature_size": 64, "heads": 2},
+    "output_layer": MLP,
+}
 
 
-def test_default_config_reproduces_reference():
+def test_default_config_is_the_trained_reference():
     from src.common.config import load_config
-    ref, cfg = H.load_json("reference_config.json"), load_config()
-    assert cfg["description"] == ref["description"]
-    assert {k: cfg["env"][k] for k in ref["env"]} == ref["env"]
-    assert set(cfg["env"]) - set(ref["env"]) == EXPLICIT_ENV_KEYS
-    legacy_env = H.load_json("env_config.json")["agent_path"]
-    for key in EXPLICIT_ENV_KEYS:
-        assert cfg["env"][key] == legacy_env[key], key
-    assert {k: cfg["agent"][k] for k in ref["agent"]} == ref["agent"]
-    assert set(cfg["agent"]) - set(ref["agent"]) == EXPLICIT_AGENT_KEYS
-    for key in EXPLICIT_AGENT_KEYS:
-        assert cfg["agent"][key] == RL_AGENTS_DEFAULTS[key]
-    assert cfg["train"]["episodes"] == ref["train_episodes"]
-    assert cfg["evaluate"]["episodes"] == ref["eval_episodes"]
-    assert cfg["evaluate"]["demo_episodes"] == ref["demo_episodes"]
+    cfg = load_config()
+    trained_env = H.load_json("env_config.json")["agent_path"]
+    for key, value in cfg["env"].items():
+        assert value == trained_env[key], key
+    assert {k: v for k, v in cfg["agent"].items() if k != "model"} == TRAINED_AGENT
+    assert cfg["agent"]["model"] == TRAINED_MODEL
+    assert cfg["description"] == "ego_attention_2h_random_dest_ego_centric"
+    assert cfg["train"]["episodes"] == 10000
+    assert (cfg["evaluate"]["episodes"], cfg["evaluate"]["demo_episodes"]) == (1000, 10)
 
 
 def test_nested_override_merges_instead_of_replacing(tmp_path):
@@ -74,7 +81,7 @@ def test_run_dir_is_timestamped_and_unique(tmp_path):
 
 
 def test_cli_surface():
-    """C11: legacy-only flags are gone; evaluate needs a checkpoint or the random policy."""
+    """Removed flags stay removed; evaluate needs exactly one of checkpoint / reference / random policy."""
     from src.evaluate.evaluate import build_parser as eval_parser
     from src.train.train import build_parser as train_parser
     for flag in ("--test-only", "--demo-only", "--evaluation-only", "--recover-from"):

@@ -1,8 +1,6 @@
 # Code Structure
 
-> **Status: CURRENT** (migration completed 2026-11-01). The "Legacy source" columns trace every piece back to the
-> pre-migration experiment-7 code, which is mapped in [`code_mapping.MD`](code_mapping.MD) (historical snapshot).
-> How to test: [`TESTING.MD`](TESTING.MD).
+What is implemented where. How to run things: [`USAGE.MD`](USAGE.MD). How to test: [`TESTING.MD`](TESTING.MD).
 
 ## Layout
 
@@ -10,7 +8,7 @@
 ExperimentingWithHighwayEnv/
 ├── venv/                              # git-ignored; created by setup.sh
 ├── src/                               # the package, imported as `src` (pip install -e .)
-│   ├── __init__.py                    # registers gym env id on import
+│   ├── __init__.py                    # registers the gym env id on import
 │   ├── common/                        # shared plumbing, no RL logic
 │   │   ├── config.py
 │   │   ├── run_dir.py
@@ -24,7 +22,7 @@ ExperimentingWithHighwayEnv/
 │   ├── models/
 │   │   ├── models.py
 │   │   ├── model_conf.json
-│   │   └── checkpoints/               # git-ignored: *.tar stay local; only exp7_reference.tar.sha256 is committed
+│   │   └── checkpoints/               # *.tar stay local (git-ignored); only *.sha256 sidecars are committed
 │   │       ├── exp7_reference.tar
 │   │       └── exp7_reference.tar.sha256
 │   ├── train/
@@ -42,19 +40,20 @@ ExperimentingWithHighwayEnv/
 │   └── debug/
 │       └── trace.py
 ├── tests/                             # see TESTING.MD
-│   ├── conftest.py                    # fixtures (reference config / checkpoint), markers (slow, display)
+│   ├── conftest.py                    # fixtures (config, reference checkpoint), markers (slow, display)
 │   ├── adapters/new.py                # thin test API over src
 │   ├── unit/
 │   ├── functional/
-│   └── golden/                        # record_golden.py + data/ recorded from the pre-migration code
-├── runs/                              # git-ignored; every train/evaluate/demo output goes here
+│   └── golden/                        # record_golden.py + data/ (reference outputs)
+├── runs/                              # git-ignored; every train / evaluate / demo output goes here
 ├── documentation/
 │   ├── CODE_STRUCTURE.MD              # this file
-│   ├── code_mapping.MD                # legacy mapping (kept for traceability)
+│   ├── USAGE.MD                       # all commands, options, recipes
+│   ├── TESTING.MD                     # how to run the tests
 │   ├── archive/
 │   │   └── HighLevelDepiction.md      # history of experiments 1–10 (+ its clips)
 │   └── performance_documentation/
-│       ├── RESULTS.MD
+│       ├── RESULTS.MD                 # reference model vs random policy
 │       └── *.mp4, *.csv
 ├── .gitignore
 ├── CLAUDE.md
@@ -64,64 +63,64 @@ ExperimentingWithHighwayEnv/
 └── setup.sh                           # all installs: venv, pinned deps, rl-agents + its 4 patches, pip install -e ., smoke test
 ```
 
-## Responsibilities: what is implemented where
+## Responsibilities
 
 ### `simulation/`: the world. No knowledge of agents or training.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| `RandomSpawnIntersectionEnv` (spawn entry 0–3/random, random destination, traffic population); registers `intersection-random-spawn-v0` | `random_spawn_intersection.py` | `exp7/src/random_spawn_intersection.py` (minus the unreachable wrong-destination reward) |
-| `EgoCentricWrapper` (ego-frame rotation, destination injection) | `ego_centric_wrapper.py` | `exp7/src/ego_centric_wrapper.py` |
-| `make_env(env_cfg, render_mode=None)`: the **single** env factory used by train, evaluate, visualize | `env_factory.py` | `train.py: make_env` + `make_env_for_rendering` |
-| Environment parameters (traffic density, duration, rewards, observation, **explicit** action + policy frequency) | `env.json` | `default_config.json["env"]` + implicit highway-env defaults made explicit |
+| Functionality | Location |
+|---|---|
+| `RandomSpawnIntersectionEnv`: ego entry arm 0–3 or random, random destination among the other three exits, IDM traffic; registers `intersection-random-spawn-v0` | `random_spawn_intersection.py` |
+| `EgoCentricWrapper`: rotates all observations into the ego heading frame, injects the ego's destination direction | `ego_centric_wrapper.py` |
+| `make_env(env_cfg, render_mode=None)`: the single env factory used everywhere; `seed_env(env, seed)` | `env_factory.py` |
+| Environment parameters: traffic density, duration, rewards, observation, action (`target_speeds [0, 4.5, 9]`), policy / simulation frequency | `env.json` |
 
 ### `models/`: the network and its weights.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| `build_agent(model_cfg, train_cfg, env)`: builds rl-agents `DQNAgent` with `EgoAttentionNetwork` | `models.py` | `train.py: load_agent(...)` |
-| `load_checkpoint(agent, path)` with sha256 check | `models.py` | `train.py: agent.load` |
-| Architecture (embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64) | `model_conf.json` | `default_config.json["agent"]["model"]` |
-| Reference trained weights (437 KB, **local only, not committed**; the committed `.sha256` verifies the local copy) | `checkpoints/` | `exp7/data/runs/…_reference/checkpoint-final.tar` |
+| Functionality | Location |
+|---|---|
+| `build_agent(agent_cfg, env)`: rl-agents `DQNAgent` with `EgoAttentionNetwork` | `models.py` |
+| `load_checkpoint` / `save_checkpoint` with sha256 sidecar verification, `q_values`, `attention` | `models.py` |
+| Architecture: embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64 | `model_conf.json` |
+| Reference trained weights (437 KB, local only; the committed `.sha256` verifies the local copy) | `checkpoints/` |
 
 ### `train/`: learning.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| CLI + training loop (rl-agents `Evaluation.train`, explicit `sim_seed`), warm-start from a checkpoint | `train.py` | `train.py: main/train` |
-| DQN hyper-parameters (γ, replay, target update, batch, exploration), number of episodes, seed | `train.json` | `default_config.json["agent"]` minus `model`, + `train_episodes` |
-| Per-episode CSV logging + periodic plot refresh | `training_tracker.py` | `exp7/src/training_tracker.py` |
+| Functionality | Location |
+|---|---|
+| CLI + training loop (rl-agents `Evaluation.train`), seeding of env / `random` / `numpy` / `torch`, warm start, end-of-training evaluation + demo | `train.py` |
+| DQN hyper-parameters (γ, replay, target update, batch, optimizer, exploration, device), episodes, seed | `train.json` |
+| Per-episode CSV logging (`episodes.csv`) + periodic refresh of the training plot | `training_tracker.py` |
 
 ### `evaluate/`: measuring.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| CLI: evaluate a checkpoint **or** `--policy random`; seeded episodes; `--random-spawn`; optional `policy_frequency` override | `evaluate.py` | `train.py: run_episodes/evaluate_agent`, `experiments/1_no_policy` |
-| Summary + per-destination (and per-entry) statistics; writes `episodes.csv` + `summary.json` | `report.py` | `train.py: evaluate_agent` |
-| Episodes, first seed (`seed_base`), number of demo episodes | `evaluate.json` | `default_config.json` `eval_episodes`, `demo_episodes` |
+| Functionality | Location |
+|---|---|
+| CLI: evaluate a checkpoint or the random policy on seeded episodes (`seed_base + i`); `--random-spawn`, `--policy-frequency` | `evaluate.py` |
+| Overall, per-destination and per-entry statistics; writes `episodes.csv` + `summary.json` | `report.py` |
+| Episodes, first seed, number of demo episodes | `evaluate.json` |
 
 ### `visualize/`: looking.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| Training-progress Plotly HTML | `plotting.py` | `exp7/src/plotting.py` |
-| Record demo MP4s with attention + Q-value overlay (into the run dir, never deletes) | `demo.py` | `train.py: demo` |
-| Live pygame window with attention overlay | `viewer.py` | `train.py: visualize_agent` |
+| Functionality | Location |
+|---|---|
+| Training-progress Plotly HTML (reward and length, rolling mean) | `plotting.py` |
+| Demo MP4s with attention + Q-value overlay (never deletes existing files) | `demo.py` |
+| Live pygame window with attention overlay | `viewer.py` |
 
 ### `debug/`: inspecting.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| Per-step trace of an episode: observation, Q-values, action, reward, outcome, attention weights → `.npz` | `trace.py` | new |
+| Functionality | Location |
+|---|---|
+| Per-step trace of one episode: observation, Q-values, attention weights, action, reward, outcome → table and `.npz` | `trace.py` |
 
 ### `common/`: shared plumbing.
 
-| Functionality | Location | Legacy source |
-|---|---|---|
-| Load + **deep-merge** `env.json`, `model_conf.json`, `train.json`, `evaluate.json` and CLI overrides; save the resolved config to the run dir | `config.py` | `train.py: load_config` |
-| Timestamped run directories under `runs/` | `run_dir.py` | `train.py: make_run_dir` |
-| `episode_outcome(info) -> arrived/crashed/stall`, `destination_of(env)` | `outcomes.py` | 4 duplicated copies |
-| `run_episode(policy, env, seed) -> EpisodeResult` (the one act/step loop) | `rollout.py` | 3 duplicated copies |
+| Functionality | Location |
+|---|---|
+| Load and **deep-merge** `env.json`, `model_conf.json`, `train.json`, `evaluate.json` with `--config` / `--set` overrides (unknown keys rejected); save the resolved config | `config.py` |
+| Timestamped, never-reused run directories under `runs/` | `run_dir.py` |
+| `episode_outcome(info)` → arrived / crashed / stall; `destination_of(env)`, `entry_of(env)` | `outcomes.py` |
+| `run_episode(env, policy, seed)`: the single act/step loop, optional per-step trace | `rollout.py` |
 
 ## Dependency rule
 
@@ -138,17 +137,19 @@ its CLI calls `evaluate` and `visualize.demo` after training.
 | Package | Provides | Local changes |
 |---|---|---|
 | highway-env 1.10.2 | `IntersectionEnv`, IDM traffic, kinematics observation, rendering | none |
-| rl-agents @ `84df15e` | `DQNAgent`, `EgoAttentionNetwork`, ε-greedy, replay, `Evaluation` trainer, attention graphics | 4 patches applied inline by `setup.sh` |
+| rl-agents @ `84df15e` | `DQNAgent`, `EgoAttentionNetwork`, ε-greedy, replay, `Evaluation` trainer, attention graphics | 4 patches applied by `setup.sh` (gymnasium 1.x, NumPy 2, wrapper-aware graphics) |
 | gymnasium 1.2.3, torch 2.10, plotly, pygame, moviepy, tensorboard | infrastructure | none |
 
 ## Entry points
 
 ```bash
-python -m src.train.train   [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
-python -m src.evaluate.evaluate --checkpoint CKPT | --policy random  [--episodes N] [--random-spawn]
-python -m src.visualize.demo    --checkpoint CKPT [--episodes N]
-python -m src.visualize.viewer  --checkpoint CKPT
-python -m src.debug.trace       --checkpoint CKPT --seed S
-pytest                      # fast suite (unit + functional, minutes)
-pytest -m slow              # long regression runs
+python -m src.train.train            [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
+python -m src.evaluate.evaluate      --reference | --checkpoint CKPT | --policy random  [--episodes N] [--random-spawn]
+python -m src.visualize.demo         [--checkpoint CKPT] [--episodes N]
+python -m src.visualize.viewer       [--checkpoint CKPT]
+python -m src.debug.trace            --seed S [--checkpoint CKPT]
+pytest                               # fast suite (~2 min)
+pytest --run-slow                    # + 1000-episode regression
 ```
+
+Full option list: [`USAGE.MD`](USAGE.MD).

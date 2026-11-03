@@ -1,4 +1,4 @@
-"""EgoCentricWrapper: golden input/output pairs (covers C13 vectorisation) and geometric invariants."""
+"""EgoCentricWrapper: golden input/output pairs and geometric invariants."""
 import numpy as np
 import pytest
 

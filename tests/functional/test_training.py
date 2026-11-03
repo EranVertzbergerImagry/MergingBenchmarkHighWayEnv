@@ -1,4 +1,4 @@
-"""FT-6, FT-7: short seeded training run and checkpoint round-trip."""
+"""Short seeded training run (reproducibility) and checkpoint round-trip."""
 import numpy as np
 import pytest
 import torch
@@ -8,8 +8,7 @@ import helpers as H
 
 @pytest.fixture(scope="module")
 def training_run(impl, tmp_path_factory):
-    config = H.load_json("reference_config.json")
-    config["agent"]["device"] = "cpu"
+    config = H.test_config()
     return impl.train(config, tmp_path_factory.mktemp("train"), H.TRAIN_EPISODES, H.TRAIN_SEED)
 
 

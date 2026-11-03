@@ -1,4 +1,4 @@
-"""FT-1, FT-2: environment contract and golden environment traces (scripted actions, no model)."""
+"""Environment contract and golden environment traces (scripted actions, no model)."""
 import numpy as np
 import pytest
 

@@ -9,3 +9,4 @@
 !documentation/performance_documentation/*.csv
 # local leftovers of the pre-migration experiments (run data, checkpoints, videos); not part of the repo
 /experiments/
+/archived_stuff/

@@ -18,6 +18,14 @@ WRAPPER_SAMPLES = 500
 TRACE_FIELDS = ("obs", "actions", "rewards", "terminated", "truncated")
 
 
+def test_config():
+    """The default config from the src JSON files, forced to CPU (the goldens are CPU-deterministic)."""
+    from src.common.config import load_config
+    config = load_config()
+    config["agent"]["device"] = "cpu"
+    return config
+
+
 def env_config_for(config, spawn):
     env_cfg = dict(config["env"])
     env_cfg["spawn_entry"] = SPAWNS[spawn]

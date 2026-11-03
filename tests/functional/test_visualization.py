@@ -1,4 +1,4 @@
-"""FT-8, FT-9: demo recording and live viewer."""
+"""Demo recording and live viewer."""
 import pytest
 from moviepy import VideoFileClip
 

@@ -23,8 +23,7 @@ from adapters import new as impl  # noqa: E402
 
 
 def load_reference():
-    config = H.load_json("reference_config.json")
-    config["agent"]["device"] = "cpu"
+    config = H.test_config()
     expected = (conftest.GOLDEN_DIR / "reference_checkpoint.sha256").read_text().split()[0]
     for path in conftest.CHECKPOINT_CANDIDATES:
         if path.exists() and conftest.sha256_of(path) == expected:

@@ -100,7 +100,7 @@ Options: `--checkpoint CKPT`, `--random-spawn`, `--out FILE.npz` (save all array
 **Evaluate and record videos at 5 Hz with a model trained at 1 Hz** (the zero-shot test from experiment 8):
 
 ```bash
-CKPT=runs/training/2026-11-01_18-04-42_ft11_retrain/checkpoint-final.tar      # or --reference
+CKPT=runs/training/<your run>/checkpoint-final.tar      # or use --reference instead of --checkpoint
 python -m src.evaluate.evaluate --checkpoint $CKPT --policy-frequency 5
 python -m src.visualize.demo    --checkpoint $CKPT --set env.policy_frequency=5 --episodes 10 --seed-base 0
 python -m src.visualize.viewer  --checkpoint $CKPT --set env.policy_frequency=5

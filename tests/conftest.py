@@ -4,10 +4,8 @@ Tests talk to the code through ``adapters/new.py`` (a thin API over ``src``). Th
 ``golden/data`` were recorded from the original experiment-7 code before the migration; the tests assert the
 migrated code still reproduces them exactly.
 """
-import copy
 import hashlib
 import importlib
-import json
 import os
 from pathlib import Path
 
@@ -46,11 +44,9 @@ def impl():
 
 @pytest.fixture
 def ref_config():
-    """Unified reference config of the experiment-7 model, forced to CPU for portable determinism."""
-    with open(GOLDEN_DIR / "reference_config.json") as f:
-        config = json.load(f)
-    config["agent"]["device"] = "cpu"
-    return copy.deepcopy(config)
+    """Default config (src/*/*.json), forced to CPU for portable determinism."""
+    import helpers
+    return helpers.test_config()
 
 
 def sha256_of(path):

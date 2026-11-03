@@ -1,4 +1,4 @@
-"""C7: evaluation statistics and output files."""
+"""Evaluation statistics and output files."""
 import csv
 import json
 

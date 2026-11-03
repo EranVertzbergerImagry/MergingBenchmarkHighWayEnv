@@ -1,4 +1,4 @@
-"""FT-3, FT-4, FT-5, FT-10: reference-model behaviour and evaluation results."""
+"""Reference-model behaviour and evaluation results."""
 import math
 
 import numpy as np
@@ -51,7 +51,7 @@ def two_sample_consistent(k1, n1, k2, n2, z=1.96):
 
 @pytest.mark.slow
 def test_full_evaluation_matches_published_results(impl, ref_agent, ref_config, tmp_path):
-    """FT-10: 1000 seeded episodes vs the published 1000-episode evaluation (7 % crash, 63 % arrive)."""
+    """1000 seeded episodes vs the published 1000-episode evaluation (7 % crash, 63 % arrive)."""
     agent, _ = ref_agent
     rows, _ = impl.evaluate(ref_config["env"], agent, 1000, 30_000, tmp_path)
     crashed = sum(r["crashed"] and not r["arrived"] for r in rows)
