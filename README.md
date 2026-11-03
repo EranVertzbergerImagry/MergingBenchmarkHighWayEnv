@@ -44,6 +44,8 @@ python -m src.visualize.viewer --checkpoint <ckpt.tar>                 # live py
 python -m src.debug.trace      --checkpoint <ckpt.tar> --seed 12       # step table: action, Q-values, attention
 ```
 
+All commands, options and recipes (e.g. evaluating at 5 Hz): [`documentation/USAGE.MD`](documentation/USAGE.MD).
+
 Every command writes to `runs/` (git-ignored). Configuration lives in four JSON files (`src/simulation/env.json`,
 `src/models/model_conf.json`, `src/train/train.json`, `src/evaluate/evaluate.json`). Any value can be overridden with
 `--set key.path=value` or `--config overrides.json`.
