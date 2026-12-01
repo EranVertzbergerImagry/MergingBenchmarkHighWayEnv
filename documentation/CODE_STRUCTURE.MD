@@ -13,29 +13,41 @@ ExperimentingWithHighwayEnv/
 │   │   ├── config.py
 │   │   ├── run_dir.py
 │   │   ├── outcomes.py
-│   │   └── rollout.py
+│   │   ├── rollout.py
+│   │   └── manifest.py
 │   ├── simulation/
 │   │   ├── random_spawn_intersection.py
 │   │   ├── ego_centric_wrapper.py
+│   │   ├── continuous_action.py
 │   │   ├── env_factory.py
 │   │   └── env.json
 │   ├── models/
 │   │   ├── models.py
+│   │   ├── encoder.py
+│   │   ├── sb3_agents.py
 │   │   ├── model_conf.json
 │   │   └── checkpoints/               # *.tar stay local (git-ignored); only *.sha256 sidecars are committed
 │   │       ├── exp7_reference.tar
 │   │       └── exp7_reference.tar.sha256
 │   ├── train/
 │   │   ├── train.py
+│   │   ├── train_continuous.py
+│   │   ├── run_matrix.py
+│   │   ├── episode_stats.py
+│   │   ├── sb3_callbacks.py
+│   │   ├── algos/                     # sac.json, td3.json, ppo.json: continuous-action profiles
 │   │   ├── train.json
 │   │   └── training_tracker.py
 │   ├── evaluate/
 │   │   ├── evaluate.py
 │   │   ├── evaluate.json
-│   │   └── report.py
+│   │   ├── report.py
+│   │   ├── behaviour.py
+│   │   └── step1_report.py
 │   ├── visualize/
 │   │   ├── plotting.py
 │   │   ├── demo.py
+│   │   ├── overlay.py
 │   │   └── viewer.py
 │   └── debug/
 │       └── trace.py
@@ -71,6 +83,7 @@ ExperimentingWithHighwayEnv/
 |---|---|
 | `RandomSpawnIntersectionEnv`: ego entry arm 0–3 or random, random destination among the other three exits, IDM traffic; registers `intersection-random-spawn-v0` | `random_spawn_intersection.py` |
 | `EgoCentricWrapper`: rotates all observations into the ego heading frame, injects the ego's destination direction | `ego_centric_wrapper.py` |
+| `ContinuousSpeedAction`: action `u ∈ [−1, 1]` → target speed `lmap(u, [−1, 1], [0, 9])`; `ContinuousSpeedVehicle` (an `MDPVehicle`, so `RegulatedRoad` never auto-yields it) tracks it with the DQN's controller. Selected by `action.type = "ContinuousSpeedAction"` in `RandomSpawnIntersectionEnv.define_spaces()` | `continuous_action.py` |
 | `make_env(env_cfg, render_mode=None)`: the single env factory used everywhere; `seed_env(env, seed)` | `env_factory.py` |
 | Environment parameters: traffic density, duration, rewards, observation, action (`target_speeds [0, 4.5, 9]`), policy / simulation frequency | `env.json` |
 
@@ -80,6 +93,9 @@ ExperimentingWithHighwayEnv/
 |---|---|
 | `build_agent(agent_cfg, env)`: rl-agents `DQNAgent` with `EgoAttentionNetwork` | `models.py` |
 | `load_checkpoint` / `save_checkpoint` with sha256 sidecar verification, `q_values`, `attention` | `models.py` |
+| `load_policy(agent_cfg, path, env)`: `.tar` → DQN, `.zip` → SB3 agent | `models.py` |
+| `EgoAttentionExtractor`: the DQN's ego-attention trunk (without its output MLP) as an SB3 feature extractor; `load_dqn_trunk` | `encoder.py` |
+| `build_sb3_agent` / `load_sb3_agent` (SAC, TD3, PPO with separate encoders for actor and critics, heads `[64, 64]`); `ContinuousAgent` with the DQN's `act` / `eval` interface, `.zip` + sha256 sidecar | `sb3_agents.py` |
 | Architecture: embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64 | `model_conf.json` |
 | Reference trained weights (437 KB, local only; the committed `.sha256` verifies the local copy) | `checkpoints/` |
 
@@ -90,6 +106,11 @@ ExperimentingWithHighwayEnv/
 | CLI + training loop (rl-agents `Evaluation.train`), seeding of env / `random` / `numpy` / `torch`, warm start, end-of-training evaluation + demo | `train.py` |
 | DQN hyper-parameters (γ, replay, target update, batch, optimizer, exploration, device), episodes, seed | `train.json` |
 | Per-episode CSV logging (`episodes.csv`) + periodic refresh of the training plot | `training_tracker.py` |
+| CLI + SB3 training loop for SAC / TD3 / PPO: seeding, vectorized envs, warm start, manifest, end-of-training evaluation | `train_continuous.py` |
+| Profiles: continuous action, SB3 hyper-parameters, training-run settings (`load_config(algo=...)`) | `algos/*.json` |
+| `EpisodeStatsWrapper`: per-episode outcome, reward components, speed and action statistics in `info` (works in subprocess envs) | `episode_stats.py` |
+| SB3 callbacks: `episodes.csv`, periodic deterministic evaluation (`eval_curve.csv`, best checkpoint), periodic checkpoints | `sb3_callbacks.py` |
+| Parallel {algorithm} × {seed} training runs, resumable, summary over seeds | `run_matrix.py` |
 
 ### `evaluate/`: measuring.
 
@@ -97,6 +118,8 @@ ExperimentingWithHighwayEnv/
 |---|---|
 | CLI: evaluate a checkpoint or the random policy on seeded episodes (`seed_base + i`); `--random-spawn`, `--policy-frequency` | `evaluate.py` |
 | Overall, per-destination and per-entry statistics; writes `episodes.csv` + `summary.json` | `report.py` |
+| Behaviour metrics: reference-speed choices, continuity, 15 Hz acceleration / jerk, time to arrive | `behaviour.py` |
+| Step-1 comparison data and figures (DQN vs SAC / TD3 / PPO) from a `run_matrix` folder | `step1_report.py` |
 | Episodes, first seed, number of demo episodes | `evaluate.json` |
 
 ### `visualize/`: looking.
@@ -104,7 +127,8 @@ ExperimentingWithHighwayEnv/
 | Functionality | Location |
 |---|---|
 | Training-progress Plotly HTML (reward and length, rolling mean) | `plotting.py` |
-| Demo MP4s with attention + Q-value overlay (never deletes existing files) | `demo.py` |
+| Demo MP4s with attention + agent panel (never deletes existing files); DQN `.tar` or SB3 `.zip` | `demo.py` |
+| Attention overlay (observation rows mapped back to vehicles by inverting the ego-centric transform), DQN Q-value strips, `SpeedPanel` (reference vs actual speed over time) for continuous agents | `overlay.py` |
 | Live pygame window with attention overlay | `viewer.py` |
 
 ### `debug/`: inspecting.
@@ -117,6 +141,7 @@ ExperimentingWithHighwayEnv/
 
 | Functionality | Location |
 |---|---|
+| `manifest.json`: git commit / dirty flag, package versions, run metadata | `manifest.py` |
 | Load and **deep-merge** `env.json`, `model_conf.json`, `train.json`, `evaluate.json` with `--config` / `--set` overrides (unknown keys rejected); save the resolved config | `config.py` |
 | Timestamped, never-reused run directories under `runs/` | `run_dir.py` |
 | `episode_outcome(info)` → arrived / crashed / stall; `destination_of(env)`, `entry_of(env)` | `outcomes.py` |
@@ -130,13 +155,15 @@ common  ←  simulation  ←  models  ←  train / evaluate / visualize / debug
 
 `simulation` never imports `models` or `train`. `evaluate`, `visualize` and `debug` don't import each other, and none
 of them imports `train`. One sanctioned exception: `train` uses `visualize.plotting` for the live training plot, and
-its CLI calls `evaluate` and `visualize.demo` after training.
+its CLI calls `evaluate` and `visualize.demo` after training. `train.sb3_callbacks` also uses `evaluate`
+(`run_evaluation`, `summarize`) for the periodic evaluation during training, so it measures exactly like `evaluate`.
 
 ## Third-party code (in `venv/`, not ours)
 
 | Package | Provides | Local changes |
 |---|---|---|
 | highway-env 1.10.2 | `IntersectionEnv`, IDM traffic, kinematics observation, rendering | none |
+| stable-baselines3 2.7.1 | SAC, TD3, PPO, vectorized envs, callbacks | none |
 | rl-agents @ `84df15e` | `DQNAgent`, `EgoAttentionNetwork`, ε-greedy, replay, `Evaluation` trainer, attention graphics | 4 patches applied by `setup.sh` (gymnasium 1.x, NumPy 2, wrapper-aware graphics) |
 | gymnasium 1.2.3, torch 2.10, plotly, pygame, moviepy, tensorboard | infrastructure | none |
 
@@ -144,11 +171,13 @@ its CLI calls `evaluate` and `visualize.demo` after training.
 
 ```bash
 python -m src.train.train            [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
-python -m src.evaluate.evaluate      --reference | --checkpoint CKPT | --policy random  [--episodes N] [--random-spawn]
+python -m src.train.train_continuous --algo sac|td3|ppo [--steps N] [--seed S] [--set key=value ...]
+python -m src.train.run_matrix       --algos sac td3 ppo --seeds 1-5 [--steps N] [--max-parallel K] | --resume DIR
+python -m src.evaluate.evaluate      --reference | --checkpoint CKPT(.tar|.zip) | --policy random  [--algo A] [--episodes N] [--random-spawn]
 python -m src.visualize.demo         [--checkpoint CKPT] [--episodes N]
 python -m src.visualize.viewer       [--checkpoint CKPT]
 python -m src.debug.trace            --seed S [--checkpoint CKPT]
-pytest                               # fast suite (~2 min)
+pytest                               # fast suite (~4–5 min)
 pytest --run-slow                    # + 1000-episode regression
 ```
 

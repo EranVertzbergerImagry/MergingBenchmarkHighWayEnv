@@ -108,3 +108,44 @@ def random_observations(n, seed=0):
     obs[obs[:, :, 0] < 0.5] = 0
     dest = rng.uniform(-np.pi, np.pi, n)
     return obs, np.stack([np.cos(dest), np.sin(dest)], axis=1)
+
+
+# --- continuous-action (Step 1) helpers ----------------------------------------------------------------------
+CONTINUOUS_ALGOS = ("sac", "td3", "ppo")
+EQUIVALENCE_SEEDS = range(20)
+TINY_STEPS = 128
+
+
+def continuous_test_config(algo="sac"):
+    """Config of an algorithm profile, forced to CPU."""
+    from src.common.config import load_config
+    return load_config(algo=algo, sets=["agent.device=cpu"])
+
+
+def tiny_training_config(algo):
+    """Profile with hyper-parameters shrunk so a few hundred steps exercise every code path in seconds."""
+    config = continuous_test_config(algo)
+    hp = config["agent"]["hyperparameters"]
+    if algo == "ppo":
+        hp.update(n_steps=32, batch_size=32, n_epochs=1)
+        config["agent"]["n_envs"] = 2
+    else:
+        hp.update(learning_starts=32, batch_size=32, buffer_size=1000)
+    config["train"].update(total_timesteps=TINY_STEPS, vec_env="dummy", eval_interval=TINY_STEPS // 2,
+                           eval_episodes=3, checkpoint_interval=TINY_STEPS // 2, plot_interval=5,
+                           demo_on_end=False)
+    config["evaluate"].update(episodes=4, seed_base=10_000)
+    return config
+
+
+def empty_road(env_cfg, destination=None):
+    """Env config with no traffic spawned during the episode (call ``clear_traffic`` after reset too)."""
+    env_cfg = dict(env_cfg)
+    env_cfg.update(initial_vehicle_count=0, spawn_probability=0.0, destination=destination)
+    return env_cfg
+
+
+def clear_traffic(env):
+    """Remove every vehicle except the ego (the env always spawns one challenger vehicle on reset)."""
+    road = env.unwrapped.road
+    road.vehicles = [v for v in road.vehicles if v is env.unwrapped.vehicle]

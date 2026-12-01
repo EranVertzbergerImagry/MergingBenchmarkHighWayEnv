@@ -1,6 +1,7 @@
 # Pinned to the versions the experiment-7 reference model was trained and verified with.
 gymnasium==1.2.3
 highway-env==1.10.2
+stable-baselines3==2.7.1
 rl-agents @ git+https://github.com/eleurent/rl-agents@84df15ea977271e6a4d015f10f9f355f7e866890
 numpy==2.2.6
 torch==2.10.0

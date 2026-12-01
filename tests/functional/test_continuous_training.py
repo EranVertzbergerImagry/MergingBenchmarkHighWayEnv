@@ -1,0 +1,197 @@
+"""Training script (train_continuous), evaluation of .zip checkpoints, and the matrix runner."""
+import csv
+import json
+
+import numpy as np
+import pytest
+import torch
+
+import helpers as H
+from src.evaluate import evaluate as evaluate_cli
+from src.models.models import infer_algo, load_policy
+from src.train import run_matrix
+from src.train.sb3_callbacks import EPISODE_FIELDS, EVAL_FIELDS
+from src.train.train_continuous import run_name, train_continuous
+
+ARTIFACTS = ("config.json", "manifest.json", "episodes.csv", "eval_curve.csv", "training_progress.html",
+             "checkpoint-final.zip", "checkpoint-final.zip.sha256", "checkpoint-best.zip",
+             f"checkpoint-{H.TINY_STEPS // 2}.zip")
+
+
+def _rows(path):
+    with open(path) as f:
+        return list(csv.DictReader(f))
+
+
+def _without_wall_time(rows):
+    return [{k: v for k, v in r.items() if k != "wall_time_s"} for r in rows]
+
+
+def _weights(run_dir, config):
+    agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
+    return torch.cat([p.detach().flatten() for p in agent.model.policy.parameters()])
+
+
+@pytest.fixture(scope="module", params=H.CONTINUOUS_ALGOS)
+def runs(request, tmp_path_factory):
+    """Two identical seeded CPU runs of each algorithm."""
+    config = H.tiny_training_config(request.param)
+    root = tmp_path_factory.mktemp(request.param)
+    return request.param, config, [train_continuous(config, root / f"run{i}") for i in range(2)]
+
+
+def test_artifacts(runs):
+    algo, config, (run_dir, _) = runs
+    for name in ARTIFACTS:
+        assert (run_dir / name).is_file(), name
+    assert list((run_dir / "tb").rglob("events.out.tfevents.*")), "no TensorBoard events"
+    episodes = _rows(run_dir / "episodes.csv")
+    assert episodes and tuple(episodes[0]) == EPISODE_FIELDS
+    assert [int(r["episode"]) for r in episodes] == list(range(1, len(episodes) + 1))
+    assert all(r["outcome"] in ("arrived", "crashed", "stall") for r in episodes)
+    curve = _rows(run_dir / "eval_curve.csv")
+    assert tuple(curve[0]) == EVAL_FIELDS
+    assert [int(r["timesteps"]) for r in curve] == [H.TINY_STEPS // 2, H.TINY_STEPS]
+    assert all(int(r["episodes"]) == 3 for r in curve)
+    saved = json.loads((run_dir / "config.json").read_text())
+    assert saved["agent"]["algo"] == algo and saved["env"]["action"]["type"] == "ContinuousSpeedAction"
+    manifest = json.loads((run_dir / "manifest.json").read_text())
+    assert manifest["finished"] is True and manifest["timesteps"] >= H.TINY_STEPS
+    assert manifest["algo"] == algo and manifest["seed"] == config["train"]["seed"]
+    assert manifest["packages"]["stable-baselines3"] and "commit" in manifest["git"]
+
+
+def test_training_is_reproducible(runs):
+    _, config, (a, b) = runs
+    assert _without_wall_time(_rows(a / "episodes.csv")) == _without_wall_time(_rows(b / "episodes.csv"))
+    assert _without_wall_time(_rows(a / "eval_curve.csv")) == _without_wall_time(_rows(b / "eval_curve.csv"))
+    assert torch.equal(_weights(a, config), _weights(b, config))
+
+
+def test_training_changed_the_weights(runs, tmp_path):
+    from src.models.sb3_agents import build_sb3_agent
+    from src.simulation.env_factory import make_env
+    _, config, (run_dir, _) = runs
+    env = make_env(config["env"])
+    fresh = build_sb3_agent(config["agent"], env, seed=config["train"]["seed"])
+    env.close()
+    before = torch.cat([p.detach().flatten() for p in fresh.model.policy.parameters()])
+    assert not torch.equal(before, _weights(run_dir, config))
+
+
+def test_warm_start_continues_training(runs, tmp_path):
+    _, config, (run_dir, _) = runs
+    out = train_continuous(config, tmp_path / "warm", init_from=run_dir / "checkpoint-final.zip")
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["timesteps"] >= 2 * H.TINY_STEPS  # step counter continues from the checkpoint
+    assert manifest["init_from"].endswith("checkpoint-final.zip")
+
+
+def test_evaluate_cli_infers_the_algorithm(runs, tmp_path):
+    algo, _, (run_dir, _) = runs
+    assert infer_algo(run_dir / "checkpoint-final.zip") == algo
+    evaluate_cli.main(["--checkpoint", str(run_dir / "checkpoint-final.zip"), "--episodes", "4",
+                       "--seed-base", "10000", "--set", "agent.device=cpu", "--out", str(tmp_path / "ev")])
+    summary = json.loads((tmp_path / "ev" / "summary.json").read_text())
+    assert summary["episodes"] == 4
+    assert json.loads((tmp_path / "ev" / "config.json").read_text())["agent"]["algo"] == algo
+
+
+def test_continuous_and_dqn_evaluations_have_the_same_format(runs, ref_checkpoint, tmp_path):
+    _, _, (run_dir, _) = runs
+    common = ["--episodes", "3", "--seed-base", "10000", "--set", "agent.device=cpu"]
+    evaluate_cli.main(["--checkpoint", str(run_dir / "checkpoint-final.zip"), *common, "--out", str(tmp_path / "c")])
+    evaluate_cli.main(["--checkpoint", str(ref_checkpoint), *common, "--out", str(tmp_path / "d")])
+    c, d = (json.loads((tmp_path / x / "summary.json").read_text()) for x in "cd")
+    assert set(c) == set(d)
+    assert [r["seed"] for r in _rows(tmp_path / "c" / "episodes.csv")] == \
+        [r["seed"] for r in _rows(tmp_path / "d" / "episodes.csv")]
+
+
+def test_infer_algo_needs_a_run_config(tmp_path):
+    (tmp_path / "x.zip").write_bytes(b"")
+    with pytest.raises(ValueError):
+        infer_algo(tmp_path / "x.zip")
+    assert infer_algo(tmp_path / "x.tar") is None
+
+
+def test_random_continuous_policy_is_reproducible(tmp_path):
+    for out in ("a", "b"):
+        evaluate_cli.main(["--policy", "random", "--algo", "sac", "--episodes", "10", "--seed-base", "500",
+                           "--out", str(tmp_path / out)])
+    assert _rows(tmp_path / "a" / "episodes.csv") == _rows(tmp_path / "b" / "episodes.csv")
+
+
+def test_run_name():
+    config = H.continuous_test_config("sac")
+    config["train"]["seed"] = 3
+    assert run_name(config) == "sac_speed_v1_seed-03"
+
+
+# --- run_matrix ---------------------------------------------------------------------------------------------
+def test_parse_seeds():
+    assert run_matrix.parse_seeds(["1-3", "7", "2"]) == [1, 2, 3, 7]
+
+
+def test_plan_jobs_and_commands():
+    jobs = run_matrix.plan_jobs(["sac", "ppo"], [1, 2])
+    assert [j["name"] for j in jobs] == ["sac_speed_v1_seed-01", "sac_speed_v1_seed-02",
+                                         "ppo_speed_v1_seed-01", "ppo_speed_v1_seed-02"]
+    cmd = run_matrix.job_command(jobs[0], "out", steps=1000, sets=["agent.device=cpu"], torch_threads=2)
+    assert cmd[1:] == ["-m", "src.train.train_continuous", "--algo", "sac", "--seed", "1",
+                       "--out", "out/sac_speed_v1_seed-01", "--steps", "1000", "--torch-threads", "2",
+                       "--set", "agent.device=cpu"]
+    with pytest.raises(KeyError):
+        run_matrix.plan_jobs(["sac"], [1], sets=["agent.hyperparameters.n_epochs=3"])  # PPO-only key
+
+
+def test_set_aside_never_deletes(tmp_path):
+    run = tmp_path / "sac_speed_v1_seed-01"
+    for k in (1, 2):
+        run.mkdir()
+        (run / "partial.txt").write_text(str(k))
+        assert run_matrix.set_aside(run).name == f"sac_speed_v1_seed-01.incomplete-{k}"
+    assert run_matrix.set_aside(run) is None
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["sac_speed_v1_seed-01.incomplete-1",
+                                                          "sac_speed_v1_seed-01.incomplete-2"]
+
+
+def test_collect_summarizes_finished_and_missing_runs(tmp_path):
+    jobs = run_matrix.plan_jobs(["sac"], [1, 2, 3])
+    for job, (arrived, crashed) in zip(jobs[:2], [(60.0, 10.0), (70.0, 6.0)]):
+        (tmp_path / job["name"] / "evaluation").mkdir(parents=True)
+        (tmp_path / job["name"] / "evaluation" / "summary.json").write_text(json.dumps(
+            {"arrived_pct": arrived, "crashed_pct": crashed, "stall_pct": 100 - arrived - crashed,
+             "avg_reward": 5.0}))
+    rows, per_algo = run_matrix.collect(jobs, tmp_path)
+    assert [r["status"] for r in rows] == ["ok", "ok", "missing"]
+    assert per_algo["sac"]["runs"] == 2
+    assert per_algo["sac"]["arrived_pct"]["mean"] == pytest.approx(65.0)
+    assert per_algo["sac"]["crashed_pct"]["std"] == pytest.approx(np.std([10.0, 6.0], ddof=1))
+    run_matrix.write_summary(tmp_path, rows, per_algo)
+    assert len(_rows(tmp_path / "matrix_summary.csv")) == 3
+    assert "SAC  (2 seeds)" in run_matrix.format_summary(rows, per_algo)
+
+
+def test_matrix_end_to_end_and_resume(tmp_path, capsys):
+    """One real (tiny) job through subprocesses; a resume then skips it."""
+    tiny = H.tiny_training_config("sac")
+    sets = ["agent.device=cpu", "agent.hyperparameters.learning_starts=32", "agent.hyperparameters.batch_size=32",
+            f"train.eval_interval={H.TINY_STEPS}", "train.eval_episodes=2", "evaluate.episodes=2",
+            f"train.checkpoint_interval={H.TINY_STEPS}", "train.demo_on_end=false"]
+    out = tmp_path / "matrix"
+    run_matrix.main(["--algos", "sac", "--seeds", "4", "--steps", str(H.TINY_STEPS), "--max-parallel", "1",
+                     "--out", str(out), *sum((["--set", s] for s in sets), [])])
+    run = out / "sac_speed_v1_seed-04"
+    assert run_matrix.is_done(run), (out / "sac_speed_v1_seed-04.log").read_text()[-2000:]
+    assert json.loads((run / "config.json").read_text())["train"]["seed"] == 4
+    assert _rows(out / "matrix_summary.csv")[0]["status"] == "ok"
+    assert tiny["train"]["total_timesteps"] == H.TINY_STEPS
+    capsys.readouterr()
+    run_matrix.main(["--resume", str(out)])
+    assert "1 already done, 0 to run" in capsys.readouterr().out
+
+
+def test_default_threads_are_capped():
+    assert run_matrix.default_threads(1) <= run_matrix.MAX_DEFAULT_THREADS
+    assert run_matrix.default_threads(10_000) == 1

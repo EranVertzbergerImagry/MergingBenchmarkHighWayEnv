@@ -111,6 +111,15 @@ for _ in range(3):
     obs, *_ = env.step(env.action_space.sample())
 env.close()
 print(f"      environment OK, observation shape {obs.shape}")
+
+from src.models.sb3_agents import build_sb3_agent
+cfg = load_config(algo="sac", sets=["agent.device=cpu"])
+env = make_env(cfg["env"])
+obs, _ = env.reset(seed=0)
+action = build_sb3_agent(cfg["agent"], env, seed=0).eval().act(obs)
+obs, *_ = env.step(action)
+env.close()
+print(f"      continuous-action env + SAC agent OK, action {action}")
 if REFERENCE_CHECKPOINT.exists():
     print(f"      reference checkpoint OK (sha256 verified: {verify_checksum(REFERENCE_CHECKPOINT)})")
 else:

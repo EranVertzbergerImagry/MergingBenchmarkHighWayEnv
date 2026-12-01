@@ -22,6 +22,8 @@ stalling (~43 %) on left and straight turns, which is the obvious headroom for f
 | Every command, option, config key; recipes (5 Hz evaluation, fine-tuning, …) | `documentation/USAGE.MD` |
 | How to run and interpret the tests; re-recording goldens | `documentation/TESTING.MD` |
 | Reference model results, per-destination breakdown, clips | `documentation/performance_documentation/RESULTS.MD` |
+| Step 1 continuous agents (SAC / TD3 / PPO) against the DQN | `documentation/performance_documentation/STEP1_CONTINUOUS_RESULTS.MD` |
+| Machine limits (RAM / CPU / GPU per job) — check before scheduling runs or matrices | `documentation/MACHINE_COMPUTE_LIMITS.md` |
 | What was tried before (experiments 1–10) and why it did or didn't work | `documentation/archive/HighLevelDepiction.md` (also in git history) |
 
 ## Working in this repo
@@ -35,13 +37,16 @@ stalling (~43 %) on left and straight turns, which is the obvious headroom for f
 - Outputs: everything goes to `runs/` (git-ignored). Each run folder holds its resolved `config.json`.
 - Checkpoints (`*.tar`) are never committed; only `.sha256` sidecars are. The reference model lives locally at
   `src/models/checkpoints/exp7_reference.tar`.
-- Tests: `pytest` (~2 min) after every change; `pytest --run-slow` adds a 1000-episode check. Golden files in
+- Tests: `pytest` (~4–5 min) after every change; `pytest --run-slow` adds a 1000-episode check. Golden files in
   `tests/golden/data/` pin the exact behaviour of env, policy, evaluation and training. If you change behaviour on
   purpose, re-record with `python tests/golden/record_golden.py` and commit the goldens with the change.
 
 ## Things that are easy to get wrong
 
 - `env.action.target_speeds` must be `[0, 4.5, 9]`; without it the ego's speed targets become 20–30 m/s.
+- Continuous agents (SAC / TD3 / PPO, `--algo`) use profiles in `src/train/algos/` that *replace* `env.action`,
+  `agent` and `train`; don't add their keys to `env.json` (a test pins the DQN env). The continuous ego must stay an
+  `MDPVehicle` subclass: highway-env's `RegulatedRoad` auto-yields every other `ControlledVehicle`.
 - The reference model was trained at `policy_frequency: 1`, `gamma 0.95`, rewards collision −5 / high speed +1 /
   arrived +1. At 5 Hz an episode has 5× more steps, so returns aren't comparable across frequencies, and training at
   5 Hz needs a larger gamma and a rescaled speed reward.

@@ -1,0 +1,40 @@
+{
+  "description": "sac_speed_v1",
+  "env_action": {
+    "type": "ContinuousSpeedAction",
+    "target_speed_range": [0, 9],
+    "clip": true
+  },
+  "agent": {
+    "algo": "sac",
+    "device": "auto",
+    "n_envs": 1,
+    "policy": {
+      "net_arch": [64, 64],
+      "share_features_extractor": false
+    },
+    "hyperparameters": {
+      "learning_rate": 0.0003,
+      "buffer_size": 300000,
+      "learning_starts": 2000,
+      "batch_size": 256,
+      "gamma": 0.95,
+      "tau": 0.005,
+      "ent_coef": "auto",
+      "train_freq": 1,
+      "gradient_steps": 1
+    }
+  },
+  "train": {
+    "total_timesteps": 300000,
+    "seed": 0,
+    "vec_env": "dummy",
+    "eval_interval": 10000,
+    "eval_episodes": 100,
+    "eval_seed_base": 10000,
+    "checkpoint_interval": 50000,
+    "plot_interval": 50,
+    "evaluate_on_end": true,
+    "demo_on_end": true
+  }
+}

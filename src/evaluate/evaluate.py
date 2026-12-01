@@ -1,8 +1,10 @@
-"""Evaluate a checkpoint (greedy) or the uniform-random policy on seeded episodes.
+"""Evaluate a checkpoint (greedy / deterministic) or the uniform-random policy on seeded episodes.
 
-    python -m src.evaluate.evaluate                                   # reference checkpoint, 1000 episodes
+    python -m src.evaluate.evaluate --reference                       # reference DQN checkpoint, 1000 episodes
     python -m src.evaluate.evaluate --checkpoint runs/training/<run>/checkpoint-final.tar --episodes 200
-    python -m src.evaluate.evaluate --policy random
+    python -m src.evaluate.evaluate --checkpoint runs/training/<sac run>/checkpoint-final.zip   # algo from config.json
+    python -m src.evaluate.evaluate --policy random                   # random discrete policy
+    python -m src.evaluate.evaluate --policy random --algo sac        # random continuous policy
     python -m src.evaluate.evaluate --random-spawn --policy-frequency 5
 
 Episode i uses env seed ``seed_base + i``, so the same command always gives the same result.
@@ -11,11 +13,11 @@ Output: runs/evaluations/<timestamp>_<name>/ with episodes.csv, summary.json, co
 import argparse
 from pathlib import Path
 
-from src.common.config import load_config, save_config
+from src.common.config import available_algos, load_config, save_config
 from src.common.rollout import run_episode
 from src.common.run_dir import make_run_dir
 from src.evaluate.report import format_report, summarize, write_report
-from src.models.models import REFERENCE_CHECKPOINT, build_agent, load_checkpoint
+from src.models.models import REFERENCE_CHECKPOINT, infer_algo, load_policy
 from src.simulation.env_factory import make_env
 
 STATUS = {"arrived": "ARRIVED", "crashed": "CRASHED", "stall": "TIMEOUT"}
@@ -49,8 +51,7 @@ def evaluate(config, checkpoint, out_dir, verbose=False):
     agent = None
     if checkpoint is not None:
         env = make_env(config["env"])
-        agent = build_agent(config["agent"], env)
-        load_checkpoint(agent, checkpoint)
+        agent = load_policy(config["agent"], checkpoint, env)
         env.close()
     print(f"=== Evaluating {checkpoint or 'random policy'} on {params['episodes']} episodes "
           f"(seeds {params['seed_base']}..{params['seed_base'] + params['episodes'] - 1})")
@@ -75,6 +76,8 @@ def build_parser():
     who.add_argument("--checkpoint", help=f"checkpoint .tar (reference: {REFERENCE_CHECKPOINT})")
     who.add_argument("--policy", choices=["random"], help="evaluate the uniform-random policy instead")
     who.add_argument("--reference", action="store_true", help="evaluate the reference checkpoint")
+    parser.add_argument("--algo", choices=available_algos(),
+                        help="algorithm profile (default: dqn, or read from the .zip checkpoint's run config.json)")
     parser.add_argument("--config", help="JSON file with overrides of the resolved config")
     parser.add_argument("--set", action="append", default=[], metavar="KEY.PATH=VALUE",
                         help="override one config value (repeatable)")
@@ -89,7 +92,9 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    config = load_config(args.config, args.set)
+    checkpoint = REFERENCE_CHECKPOINT if args.reference else args.checkpoint
+    algo = args.algo or (infer_algo(checkpoint) if checkpoint else None)
+    config = load_config(args.config, args.set, algo=algo)
     if args.episodes is not None:
         config["evaluate"]["episodes"] = args.episodes
     if args.seed_base is not None:
@@ -98,8 +103,12 @@ def main(argv=None):
         config["env"]["spawn_entry"] = None
     if args.policy_frequency is not None:
         config["env"]["policy_frequency"] = args.policy_frequency
-    checkpoint = REFERENCE_CHECKPOINT if args.reference else args.checkpoint
-    name = "random_policy" if checkpoint is None else Path(checkpoint).stem
+    if checkpoint is None:
+        name = f"random_policy_{algo}" if algo else "random_policy"
+    elif (Path(checkpoint).parent / "config.json").exists():  # a training run: <run name>_<checkpoint name>
+        name = f"{Path(checkpoint).parent.name}_{Path(checkpoint).stem}"
+    else:
+        name = Path(checkpoint).stem
     out_dir = args.out or make_run_dir("evaluations", name)
     evaluate(config, checkpoint, out_dir, verbose=args.verbose)
 

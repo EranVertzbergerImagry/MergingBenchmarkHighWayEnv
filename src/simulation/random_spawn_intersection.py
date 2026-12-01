@@ -3,13 +3,18 @@
 Subclasses highway-env's ``IntersectionEnv``:
   - ``spawn_entry``: 0-3 for a fixed entry arm (0 = south), ``None`` for a random arm each episode
   - ``destination``: ``None`` draws a random exit from the three arms other than the ego's entry
+  - ``action.type``: highway-env's types, or ``"ContinuousSpeedAction"`` (see ``continuous_action.py``)
 
 Registered as ``intersection-random-spawn-v0``.
 """
 import gymnasium as gym
 import numpy as np
 from highway_env import utils
+from highway_env.envs.common.observation import observation_factory
 from highway_env.envs.intersection_env import IntersectionEnv
+
+from src.simulation.continuous_action import ACTION_TYPE as CONTINUOUS_SPEED_ACTION
+from src.simulation.continuous_action import ContinuousSpeedAction
 
 ENV_ID = "intersection-random-spawn-v0"
 
@@ -23,6 +28,17 @@ class RandomSpawnIntersectionEnv(IntersectionEnv):
             "spawn_entry": 0,  # 0-3 for a fixed entry, None for random
         })
         return config
+
+    def define_spaces(self) -> None:
+        """Same as the parent, plus the continuous target-speed action (highway-env's factory can't be extended)."""
+        if self.config["action"].get("type") != CONTINUOUS_SPEED_ACTION:
+            super().define_spaces()
+            return
+        action_cfg = {k: v for k, v in self.config["action"].items() if k != "type"}
+        self.observation_type = observation_factory(self, self.config["observation"])
+        self.action_type = ContinuousSpeedAction(self, **action_cfg)
+        self.observation_space = self.observation_type.space()
+        self.action_space = self.action_type.space()
 
     def _make_vehicles(self, n_vehicles: int = 10) -> None:
         """Same as the parent, but with a configurable ego entry and a random destination."""

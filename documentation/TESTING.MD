@@ -14,13 +14,13 @@ only its sha256 (`src/models/checkpoints/exp7_reference.tar.sha256`) is. If it's
 it with `EXP7_CHECKPOINT=/path/to/file.tar`). Tests that need it **skip** when it's absent and **fail** when its sha256
 doesn't match.
 
-## 1. Fast suite (about 2 minutes)
+## 1. Fast suite (about 4–5 minutes)
 
 ```bash
 pytest
 ```
 
-Expected: `50 passed, 1 skipped` (the skipped one is the slow test below).
+Expected: `159 passed, 1 skipped` in about 4–5 minutes (the skipped one is the slow test below).
 
 | File | What it checks |
 |---|---|
@@ -34,6 +34,13 @@ Expected: `50 passed, 1 skipped` (the skipped one is the slow test below).
 | `tests/unit/test_outcomes.py`, `test_report.py` | Outcome classification; evaluation statistics and output files |
 | `tests/unit/test_models_and_runs.py` | Seeded random evaluation, checksum verification, warm start, demo never deletes files |
 | `tests/unit/test_tracker_plotting.py` | Training CSV logging and plot generation |
+| `tests/functional/test_continuous_equivalence.py` | Continuous target-speed action: replaying the DQN's target speeds (u = −1/0/+1) reproduces 20 dense-traffic discrete episodes **bit for bit** |
+| `tests/functional/test_continuous_training.py` | `train_continuous` for SAC / TD3 / PPO (128 CPU steps): all artifacts, **bit-identical** repeat runs (episodes, eval curve, weights), warm start, `.zip` evaluation (algorithm inferred, same output format as the DQN), random continuous baseline, `run_matrix` planning / summary / end-to-end run + resume |
+| `tests/unit/test_continuous_action.py` | Box action space, symmetric mapping to 0–9 m/s, clipping and invalid input, ego is an `MDPVehicle` (no auto-yield), controller tracks any target, no reversing, every exit reachable, reward unchanged, DQN path untouched |
+| `tests/unit/test_encoder.py` | Ego-attention feature extractor: shapes, permutation invariance, absent vehicles ignored, gradients, **identical to the reference DQN's trunk** with its weights |
+| `tests/unit/test_sb3_agents.py` | SAC / TD3 / PPO construction (separate encoders, profile hyper-parameters, `[64, 64]` heads), `act` bounds and determinism, seeded reproducibility, `.zip` + checksum round trip, runs through `run_evaluation` |
+| `tests/unit/test_config_profiles.py` | `load_config(algo=...)`: default unchanged, only `env.action` differs from the DQN env, shared action / encoder across profiles, `--set` after the profile |
+| `tests/unit/test_episode_stats.py` | Per-episode statistics wrapper: reward and component sums, action statistics, route, discrete actions |
 
 "Recorded" means the golden files in `tests/golden/data/`, captured from the **pre-migration** experiment-7 code.
 Passing these tests means the migrated code behaves exactly like the original.
@@ -53,7 +60,7 @@ pytest --run-slow
 ```
 
 Adds one test: 1000 seeded episodes of the reference model, statistically compared (two-sample test, 95 %) with the
-published 7 % crash / 63 % arrive. Expected: `51 passed`.
+published 7 % crash / 63 % arrive. Expected: `160 passed`.
 
 ## 3. Full re-training check (about 2 hours on GPU)
 

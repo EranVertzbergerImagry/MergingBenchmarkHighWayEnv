@@ -6,6 +6,7 @@ A checkpoint may have a ``<name>.tar.sha256`` sidecar; when present it is verifi
 """
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import torch
@@ -60,6 +61,37 @@ def load_checkpoint(agent, path, verify=True):
 def save_checkpoint(agent, path):
     agent.save(str(path))
     write_checksum(path)
+
+
+def load_policy(agent_cfg, path, env, verify=True):
+    """Load any checkpoint: ``.tar`` -> rl-agents DQN, ``.zip`` -> SB3 agent (``agent_cfg`` from the matching profile).
+
+    The returned agent is in evaluation mode and has ``act(obs)``.
+    """
+    suffix = Path(path).suffix
+    if suffix == ".tar":
+        agent = build_agent(agent_cfg, env)
+        load_checkpoint(agent, path, verify=verify)
+    elif suffix == ".zip":
+        from src.models.sb3_agents import load_sb3_agent  # SB3 import only when needed
+        agent = load_sb3_agent(agent_cfg, path, verify=verify)
+    else:
+        raise ValueError(f"unknown checkpoint type '{suffix}' ({path}); expected .tar (DQN) or .zip (SB3)")
+    agent.eval()
+    return agent
+
+
+def infer_algo(checkpoint):
+    """Algorithm of a checkpoint: ``None`` (the default DQN) for ``.tar``; for ``.zip`` the ``agent.algo`` of the
+    training run's ``config.json`` next to it."""
+    checkpoint = Path(checkpoint)
+    if checkpoint.suffix != ".zip":
+        return None
+    run_config = checkpoint.parent / "config.json"
+    if not run_config.exists():
+        raise ValueError(f"can't tell the algorithm of {checkpoint} (no config.json next to it): pass --algo")
+    with open(run_config) as f:
+        return json.load(f)["agent"]["algo"]
 
 
 def q_values(agent, obs):
