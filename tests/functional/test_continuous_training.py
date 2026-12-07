@@ -57,6 +57,8 @@ def test_artifacts(runs):
     assert saved["agent"]["algo"] == algo and saved["env"]["action"]["type"] == "ContinuousSpeedAction"
     manifest = json.loads((run_dir / "manifest.json").read_text())
     assert manifest["finished"] is True and manifest["timesteps"] >= H.TINY_STEPS
+    assert manifest["profile"] == algo
+    assert (run_dir / "ppo_diagnostics.csv").is_file() == (algo == "ppo")
     assert manifest["algo"] == algo and manifest["seed"] == config["train"]["seed"]
     assert manifest["packages"]["stable-baselines3"] and "commit" in manifest["git"]
 
@@ -108,6 +110,36 @@ def test_continuous_and_dqn_evaluations_have_the_same_format(runs, ref_checkpoin
         [r["seed"] for r in _rows(tmp_path / "d" / "episodes.csv")]
 
 
+def test_ppo_v2_short_training_run(tmp_path):
+    """A 5k-step ppo_v2 run (profile hyper-parameters, 4 subprocess envs): diagnostics CSV, checkpoint that reloads."""
+    from src.models.ppo_policies import BoundedMeanPolicy
+    from src.train.sb3_callbacks import DIAG_FIELDS
+    config = H.continuous_test_config("ppo_v2")
+    config["notes"] = "functional test: bounded mean"
+    config["agent"]["n_envs"] = 4
+    config["train"].update(total_timesteps=5000, vec_env="subproc", eval_interval=5000, eval_episodes=2,
+                           checkpoint_interval=5000, demo_on_end=False)
+    run_dir = train_continuous(config, tmp_path / "ppo_v2")
+    rows = _rows(run_dir / "ppo_diagnostics.csv")
+    rollout = config["agent"]["n_envs"] * config["agent"]["hyperparameters"]["n_steps"]
+    assert tuple(rows[0]) == DIAG_FIELDS and len(rows) == -(-5000 // rollout)
+    assert [int(r["timesteps"]) for r in rows] == [rollout * (i + 1) for i in range(len(rows))]
+    for r in rows:
+        assert 0 <= float(r["sat_high_frac"]) <= float(r["saturation_frac"]) <= 1
+        assert -1 <= float(r["mean_action_mean"]) <= 1
+        assert 0 < float(r["epochs_completed"]) <= 5
+        for key in ("approx_kl", "clip_fraction", "explained_variance", "std", "learning_rate"):
+            assert np.isfinite(float(r[key])), key
+    assert float(rows[0]["policy_std"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
+    assert float(rows[0]["learning_rate"]) < 1e-4  # decayed linearly from 1e-4
+    assert json.loads((run_dir / "config.json").read_text())["profile"] == "ppo_v2"
+    assert json.loads((run_dir / "config.json").read_text())["notes"] == "functional test: bounded mean"
+    assert json.loads((run_dir / "manifest.json").read_text())["notes"] == "functional test: bounded mean"
+    assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v2"
+    agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
+    assert isinstance(agent.model.policy, BoundedMeanPolicy)
+
+
 def test_infer_algo_needs_a_run_config(tmp_path):
     (tmp_path / "x.zip").write_bytes(b"")
     with pytest.raises(ValueError):
@@ -125,7 +157,9 @@ def test_random_continuous_policy_is_reproducible(tmp_path):
 def test_run_name():
     config = H.continuous_test_config("sac")
     config["train"]["seed"] = 3
+    config["description"] = "speed v1"
     assert run_name(config) == "sac_speed_v1_seed-03"
+    assert run_name(config, seed=7) == "sac_speed_v1_seed-07"
 
 
 # --- run_matrix ---------------------------------------------------------------------------------------------
@@ -134,7 +168,7 @@ def test_parse_seeds():
 
 
 def test_plan_jobs_and_commands():
-    jobs = run_matrix.plan_jobs(["sac", "ppo"], [1, 2])
+    jobs = run_matrix.plan_jobs(["sac", "ppo"], [1, 2], sets=["description=speed_v1"])
     assert [j["name"] for j in jobs] == ["sac_speed_v1_seed-01", "sac_speed_v1_seed-02",
                                          "ppo_speed_v1_seed-01", "ppo_speed_v1_seed-02"]
     cmd = run_matrix.job_command(jobs[0], "out", steps=1000, sets=["agent.device=cpu"], torch_threads=2)
@@ -176,12 +210,13 @@ def test_collect_summarizes_finished_and_missing_runs(tmp_path):
 def test_matrix_end_to_end_and_resume(tmp_path, capsys):
     """One real (tiny) job through subprocesses; a resume then skips it."""
     tiny = H.tiny_training_config("sac")
-    sets = ["agent.device=cpu", "agent.hyperparameters.learning_starts=32", "agent.hyperparameters.batch_size=32",
+    sets = ["description=speed_v1", "agent.device=cpu", "agent.hyperparameters.learning_starts=32", "agent.hyperparameters.batch_size=32",
             f"train.eval_interval={H.TINY_STEPS}", "train.eval_episodes=2", "evaluate.episodes=2",
             f"train.checkpoint_interval={H.TINY_STEPS}", "train.demo_on_end=false"]
     out = tmp_path / "matrix"
     run_matrix.main(["--algos", "sac", "--seeds", "4", "--steps", str(H.TINY_STEPS), "--max-parallel", "1",
                      "--out", str(out), *sum((["--set", s] for s in sets), [])])
+    assert json.loads((out / "matrix.json").read_text())["names"] == {"sac/4": "sac_speed_v1_seed-04"}
     run = out / "sac_speed_v1_seed-04"
     assert run_matrix.is_done(run), (out / "sac_speed_v1_seed-04.log").read_text()[-2000:]
     assert json.loads((run / "config.json").read_text())["train"]["seed"] == 4
@@ -190,6 +225,17 @@ def test_matrix_end_to_end_and_resume(tmp_path, capsys):
     capsys.readouterr()
     run_matrix.main(["--resume", str(out)])
     assert "1 already done, 0 to run" in capsys.readouterr().out
+    saved = json.loads((out / "matrix.json").read_text())  # the label changed since: resume keeps the run names
+    saved["set"] = [s for s in saved["set"] if not s.startswith("description=")] + ["description=renamed"]
+    (out / "matrix.json").write_text(json.dumps(saved))
+    run_matrix.main(["--resume", str(out)])
+    assert "1 already done, 0 to run" in capsys.readouterr().out
+
+
+def test_default_runs_one_job_at_a_time(capsys):
+    assert run_matrix.DEFAULT_MAX_PARALLEL == 1
+    run_matrix.main(["--algos", "sac", "--seeds", "1", "--dry-run"])
+    assert f"--torch-threads {run_matrix.default_threads(1)}" in capsys.readouterr().out
 
 
 def test_default_threads_are_capped():

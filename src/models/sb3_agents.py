@@ -1,15 +1,18 @@
 """Continuous-action agents (SAC, TD3, PPO from Stable-Baselines3) on the ego-attention encoder.
 
-``build_sb3_agent(agent_cfg, env)`` takes ``config["agent"]`` of an algorithm profile (``train/algos/<algo>.json``,
-loaded with ``load_config(algo=...)``)::
+``build_sb3_agent(agent_cfg, env)`` takes ``config["agent"]`` of an algorithm profile
+(``train/algos/<profile>.json``, loaded with ``load_config(algo=<profile>)``)::
 
-    algo              "sac" | "td3" | "ppo"
-    device            SB3 device ("auto", "cpu", "cuda")
-    n_envs            number of parallel envs used for training (read by the training script)
-    policy            SB3 policy kwargs; net_arch = hidden layers of every actor / critic head
-    action_noise      (TD3) {"type": "normal", "sigma": s}, in normalized action units
-    hyperparameters   passed unchanged to the SB3 constructor (gamma, learning_rate, ...)
-    model             model_conf.json: the encoder (see encoder.py)
+    algo                    "sac" | "td3" | "ppo"
+    device                  SB3 device ("auto", "cpu", "cuda")
+    n_envs                  number of parallel envs used for training (read by the training script)
+    policy_class            optional: "MlpPolicy" (default) or "BoundedMeanPolicy" (PPO only, ppo_policies.py)
+    policy                  SB3 policy kwargs; net_arch = hidden layers of every actor / critic head
+    action_noise            (TD3) {"type": "normal", "sigma": s}, in normalized action units
+    learning_rate_schedule  optional: {"type": "linear", "initial": a, "final": b}; replaces
+                            hyperparameters.learning_rate
+    hyperparameters         passed unchanged to the SB3 constructor (gamma, learning_rate, ...)
+    model                   model_conf.json: the encoder (see encoder.py)
 
 Every actor and critic gets its own copy of the encoder (``share_features_extractor: false``).
 
@@ -26,8 +29,11 @@ from stable_baselines3.common.noise import NormalActionNoise
 
 from src.models.encoder import EgoAttentionExtractor
 from src.models.models import verify_checksum, write_checksum
+from src.models.ppo_policies import BoundedMeanPolicy
 
 ALGOS = {"sac": SAC, "td3": TD3, "ppo": PPO}
+POLICY_CLASSES = {"MlpPolicy": "MlpPolicy", "BoundedMeanPolicy": BoundedMeanPolicy}
+PPO_ONLY_POLICIES = {"BoundedMeanPolicy"}
 
 
 def algo_class(agent_cfg):
@@ -35,6 +41,40 @@ def algo_class(agent_cfg):
     if algo not in ALGOS:
         raise ValueError(f"unknown algo '{algo}', expected one of {sorted(ALGOS)}")
     return ALGOS[algo]
+
+
+def policy_class(agent_cfg):
+    """``agent.policy_class`` resolved to what the SB3 constructor takes (default ``"MlpPolicy"``)."""
+    name = agent_cfg.get("policy_class", "MlpPolicy")
+    if name not in POLICY_CLASSES:
+        raise ValueError(f"unknown policy_class '{name}', expected one of {sorted(POLICY_CLASSES)}")
+    if name in PPO_ONLY_POLICIES and agent_cfg.get("algo") != "ppo":
+        raise ValueError(f"policy_class '{name}' is only supported with algo 'ppo', not '{agent_cfg.get('algo')}'")
+    return POLICY_CLASSES[name]
+
+
+class LinearSchedule:
+    """Learning rate ``final + (initial - final) * p``, with p = SB3's ``progress_remaining`` (1 at the start, 0 at
+    the end) clamped to [0, 1]: the last rollout can overshoot ``total_timesteps``, which makes p negative.
+    A named class (not a lambda) so a saved model unpickles it."""
+
+    def __init__(self, initial, final):
+        self.initial = float(initial)
+        self.final = float(final)
+
+    def __call__(self, progress_remaining):
+        p = min(max(progress_remaining, 0.0), 1.0)
+        return self.final + (self.initial - self.final) * p
+
+    def __repr__(self):
+        return f"LinearSchedule(initial={self.initial}, final={self.final})"
+
+
+def learning_rate_schedule(schedule_cfg):
+    """``{"type": "linear", "initial": a, "final": b}`` -> ``LinearSchedule(a, b)``."""
+    if schedule_cfg.get("type") != "linear":
+        raise ValueError(f"unsupported learning_rate_schedule type '{schedule_cfg.get('type')}'")
+    return LinearSchedule(schedule_cfg["initial"], schedule_cfg["final"])
 
 
 def _action_noise(noise_cfg, action_space):
@@ -56,10 +96,13 @@ def policy_kwargs(agent_cfg):
 def build_sb3_agent(agent_cfg, env, seed=None, tensorboard_log=None, verbose=0):
     """Create a new SAC / TD3 / PPO agent for ``env`` (a gym env or an SB3 VecEnv)."""
     cls = algo_class(agent_cfg)
+    policy = policy_class(agent_cfg)
     kwargs = copy.deepcopy(agent_cfg["hyperparameters"])
     if "action_noise" in agent_cfg:
         kwargs["action_noise"] = _action_noise(agent_cfg["action_noise"], env.action_space)
-    model = cls("MlpPolicy", env, policy_kwargs=policy_kwargs(agent_cfg), seed=seed, device=agent_cfg["device"],
+    if "learning_rate_schedule" in agent_cfg:
+        kwargs["learning_rate"] = learning_rate_schedule(agent_cfg["learning_rate_schedule"])
+    model = cls(policy, env, policy_kwargs=policy_kwargs(agent_cfg), seed=seed, device=agent_cfg["device"],
                 tensorboard_log=tensorboard_log, verbose=verbose, **kwargs)
     return ContinuousAgent(model)
 
@@ -67,7 +110,8 @@ def build_sb3_agent(agent_cfg, env, seed=None, tensorboard_log=None, verbose=0):
 def load_sb3_agent(agent_cfg, path, env=None, verify=True, **kwargs):
     """Load a ``.zip`` checkpoint saved by ``ContinuousAgent.save``; ``env`` is needed only to continue training.
 
-    ``kwargs`` (e.g. ``tensorboard_log``) are set on the loaded SB3 model.
+    ``kwargs`` (e.g. ``tensorboard_log``) are set on the loaded SB3 model. The policy class (e.g.
+    ``BoundedMeanPolicy``) and the learning-rate schedule are restored from the checkpoint itself.
     """
     if verify:
         verify_checksum(path)

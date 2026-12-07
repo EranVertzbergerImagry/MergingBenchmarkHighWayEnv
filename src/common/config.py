@@ -2,14 +2,24 @@
 
     simulation/env.json      -> config["env"]             environment (highway-env config)
     models/model_conf.json   -> config["agent"]["model"]  network architecture
-    train/train.json         -> config["description"], config["agent"] (DQN hyper-parameters), config["train"]
+    train/train.json         -> config["description"], config["notes"] (every run, DQN and profiles),
+                                config["agent"] (DQN hyper-parameters), config["train"]
     evaluate/evaluate.json   -> config["evaluate"]
 
-Algorithm profiles (``train/algos/<algo>.json``, e.g. ``sac``, ``td3``, ``ppo``) switch to a continuous-action
-agent. A profile *replaces* ``config["env"]["action"]`` (with its ``env_action``), ``config["agent"]`` (keeping
-``agent["model"]`` from ``model_conf.json``), ``config["train"]`` (training-run settings: steps, seed, evaluation
-during training) and ``config["description"]``. Everything else, in particular the rest of
-the env, stays as in the default files. ``algo=None`` or ``"dqn"`` gives the default (DQN) config unchanged.
+Algorithm profiles (``train/algos/<profile>.json``, e.g. ``sac``, ``td3``, ``ppo``, ``ppo_v2``) switch to a
+continuous-action agent. The profile name selects the file; the SB3 algorithm is the profile's ``agent.algo`` (so
+``ppo_v2`` is a second PPO profile). A profile *replaces* ``config["env"]["action"]`` (with its ``env_action``),
+``config["agent"]`` (keeping ``agent["model"]`` from ``model_conf.json``) and ``config["train"]`` (training-run
+settings: steps, seed, evaluation during training), and sets ``config["profile"]`` (its name, so a run's
+``config.json`` records which profile it came from). Everything else, in particular the rest of the env, stays as in
+the default files. ``algo=None`` or ``"dqn"`` gives the default (DQN) config unchanged.
+
+Experiment label: ``description`` and ``notes`` have one place, ``train.json`` (or ``--set description=...`` /
+``--set notes=...`` for one run); a profile that has either key is an error. ``description`` is a short label that
+names the output folders (DQN: ``<timestamp>_<description>``; continuous: ``<profile>_<description>_seed-<NN>``, and
+the matrix folder ``<timestamp>_<description>``; characters other than letters, digits, ``._-`` become ``_``) and
+titles the training plot. ``notes`` is free text for what the experiment tests, saved in every run's ``config.json``
+(and ``manifest.json`` of continuous runs).
 
 Overrides (an override file and/or ``--set key.path=value``) are deep-merged into the resolved dict, after the profile,
 and may only change keys that already exist, so typos fail loudly. To add a key, add it to the JSON file.
@@ -27,6 +37,7 @@ CONFIG_FILES = {
 }
 ALGO_DIR = PACKAGE_DIR / "train" / "algos"
 DEFAULT_ALGO = "dqn"
+EXPERIMENT_KEYS = ("description", "notes")  # train.json only: the same label for every run
 
 
 def _read(path):
@@ -40,6 +51,7 @@ def default_config():
     agent["model"] = _read(CONFIG_FILES["model"])
     return {
         "description": train.pop("description"),
+        "notes": train.pop("notes"),
         "env": _read(CONFIG_FILES["env"]),
         "agent": agent,
         "train": train,
@@ -48,8 +60,13 @@ def default_config():
 
 
 def available_algos():
-    """Algorithms with a profile, plus the default DQN."""
+    """Profile names (``train/algos/*.json``), plus the default DQN."""
     return sorted({DEFAULT_ALGO, *(p.stem for p in ALGO_DIR.glob("*.json"))})
+
+
+def continuous_profiles():
+    """Names of the continuous-action profiles (every ``train/algos/*.json``)."""
+    return [a for a in available_algos() if a != DEFAULT_ALGO]
 
 
 def apply_algo_profile(config, algo):
@@ -60,8 +77,11 @@ def apply_algo_profile(config, algo):
     if not path.exists():
         raise ValueError(f"unknown algo '{algo}', expected one of {available_algos()}")
     profile = _read(path)
+    misplaced = sorted(k for k in EXPERIMENT_KEYS if k in profile)
+    if misplaced:
+        raise ValueError(f"{path.name} has {misplaced}: these are set only in train/train.json (or with --set)")
     config = copy.deepcopy(config)
-    config["description"] = profile["description"]
+    config["profile"] = algo
     config["env"]["action"] = profile["env_action"]
     config["agent"] = {**profile["agent"], "model": config["agent"]["model"]}
     config["train"] = profile["train"]

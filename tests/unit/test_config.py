@@ -31,7 +31,7 @@ def test_default_config_is_the_trained_reference():
         assert value == trained_env[key], key
     assert {k: v for k, v in cfg["agent"].items() if k != "model"} == TRAINED_AGENT
     assert cfg["agent"]["model"] == TRAINED_MODEL
-    assert cfg["description"] == "ego_attention_2h_random_dest_ego_centric"
+    assert isinstance(cfg["description"], str) and isinstance(cfg["notes"], str)  # experiment label: free to change
     assert cfg["train"]["episodes"] == 10000
     assert (cfg["evaluate"]["episodes"], cfg["evaluate"]["demo_episodes"]) == (1000, 10)
 

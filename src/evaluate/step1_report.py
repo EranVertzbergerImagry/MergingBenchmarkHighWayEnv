@@ -24,8 +24,9 @@ from src.evaluate import behaviour  # noqa: E402
 from src.models.models import load_policy  # noqa: E402
 from src.simulation.env_factory import make_env  # noqa: E402
 
-COLORS = {"dqn": "#2a78d6", "sac": "#eb6834", "td3": "#1baf7a", "ppo": "#eda100"}  # validated categorical slots 1-4
-LABELS = {"dqn": "DQN (reference)", "sac": "SAC", "td3": "TD3", "ppo": "PPO"}
+COLORS = {"dqn": "#2a78d6", "sac": "#eb6834", "td3": "#1baf7a", "ppo": "#eda100",  # validated categorical slots 1-4
+          "ppo_v2": "#8a5cd6"}
+LABELS = {"dqn": "DQN (reference)", "sac": "SAC", "td3": "TD3", "ppo": "PPO", "ppo_v2": "PPO v2 (bounded)"}
 INK, MUTED, GRID = "#2b2b2a", "#6b6a64", "#e6e5e0"
 BEHAVIOUR_EPISODES = 300
 TRACE_SEEDS = (0, 1, 2, 3)
@@ -47,7 +48,7 @@ def run_behaviour(run_dir, episodes=BEHAVIOUR_EPISODES):
     if (out / "behaviour.json").exists():
         return json.loads((out / "behaviour.json").read_text()), np.load(out / "behaviour.npz")
     config = json.loads((Path(run_dir) / "config.json").read_text())
-    config = load_config(algo=config["agent"]["algo"], sets=["agent.device=cpu"])
+    config = load_config(algo=_profile(config), sets=["agent.device=cpu"])
     env = make_env(config["env"])
     agent = load_policy(config["agent"], Path(run_dir) / "checkpoint-final.zip", env)
     env.close()
@@ -55,6 +56,11 @@ def run_behaviour(run_dir, episodes=BEHAVIOUR_EPISODES):
     summary = behaviour.aggregate(eps)
     behaviour.save(out, eps, summary, config)
     return summary, np.load(out / "behaviour.npz")
+
+
+def _profile(config):
+    """Profile name of a run config (``agent.algo`` for runs made before profiles were recorded)."""
+    return config.get("profile") or config["agent"]["algo"]
 
 
 def collect(matrix_dir):
@@ -65,7 +71,7 @@ def collect(matrix_dir):
         config = json.loads((run_dir / "config.json").read_text())
         manifest = json.loads((run_dir / "manifest.json").read_text())
         beh, _ = run_behaviour(run_dir)
-        runs.append({"algo": config["agent"]["algo"], "seed": config["train"]["seed"], "dir": str(run_dir),
+        runs.append({"algo": _profile(config), "seed": config["train"]["seed"], "dir": str(run_dir),
                      "final": json.loads((run_dir / "evaluation" / "summary.json").read_text()),
                      "curve": _read_csv(run_dir / "eval_curve.csv"), "behaviour": beh,
                      "wall_time_s": manifest.get("wall_time_s"), "timesteps": manifest.get("timesteps")})
@@ -73,7 +79,7 @@ def collect(matrix_dir):
 
 
 def _algos(runs):
-    return [a for a in ("sac", "td3", "ppo") if any(r["algo"] == a for r in runs)]
+    return [a for a in ("sac", "td3", "ppo", "ppo_v2") if any(r["algo"] == a for r in runs)]
 
 
 def fig_learning_curves(runs, dqn_dev, out):

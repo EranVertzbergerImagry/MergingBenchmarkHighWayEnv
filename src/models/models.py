@@ -82,8 +82,8 @@ def load_policy(agent_cfg, path, env, verify=True):
 
 
 def infer_algo(checkpoint):
-    """Algorithm of a checkpoint: ``None`` (the default DQN) for ``.tar``; for ``.zip`` the ``agent.algo`` of the
-    training run's ``config.json`` next to it."""
+    """Algorithm profile of a checkpoint: ``None`` (the default DQN) for ``.tar``; for ``.zip`` the ``profile`` of the
+    training run's ``config.json`` next to it (``agent.algo`` for runs made before profiles were recorded)."""
     checkpoint = Path(checkpoint)
     if checkpoint.suffix != ".zip":
         return None
@@ -91,7 +91,8 @@ def infer_algo(checkpoint):
     if not run_config.exists():
         raise ValueError(f"can't tell the algorithm of {checkpoint} (no config.json next to it): pass --algo")
     with open(run_config) as f:
-        return json.load(f)["agent"]["algo"]
+        config = json.load(f)
+    return config.get("profile") or config["agent"]["algo"]
 
 
 def q_values(agent, obs):

@@ -1,5 +1,4 @@
 {
-  "description": "sac_speed_v1",
   "env_action": {
     "type": "ContinuousSpeedAction",
     "target_speed_range": [0, 9],

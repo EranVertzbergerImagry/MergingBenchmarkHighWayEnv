@@ -1,17 +1,22 @@
-"""Run the training matrix {algorithm} x {seed} as parallel ``train_continuous`` processes.
+"""Run the training matrix {algorithm profile} x {seed} as parallel ``train_continuous`` processes.
 
     python -m src.train.run_matrix --algos sac td3 ppo --seeds 1-3 --steps 300000 --max-parallel 6
     python -m src.train.run_matrix --algos sac --seeds 1 2 5 --set agent.hyperparameters.learning_rate=1e-4
+    python -m src.train.run_matrix --algos ppo_v2 --seeds 1-3 --name exp1_ppo_v2
     python -m src.train.run_matrix --resume runs/matrix/<timestamp>_step1     # rerun only what didn't finish
     python -m src.train.run_matrix --algos sac td3 ppo --seeds 1-5 --dry-run  # print the commands
 
-Layout of a matrix directory (default ``runs/matrix/<timestamp>_<name>/``)::
+Layout of a matrix directory (default ``runs/matrix/<timestamp>_<description>/``, description from ``train.json``
+or ``--set description=...``; ``--name`` overrides it)::
 
-    matrix.json                       the arguments, so --resume can repeat them
-    <algo>_speed_v1_seed-<NN>/        one train_continuous run directory per job
-    <algo>_speed_v1_seed-<NN>.log     its stdout / stderr
+    matrix.json                       the arguments and run names, so --resume can repeat them
+    <profile>_<description>_seed-<NN>/      one train_continuous run directory per job (e.g. ppo_v2_Improving_PPO_seed-01)
+    <profile>_<description>_seed-<NN>.log   its stdout / stderr
     matrix_summary.csv                one row per job: status, wall time, final evaluation
-    matrix_summary.json               per-algorithm mean / std over seeds of the final evaluation
+    matrix_summary.json               per-profile mean / std over seeds of the final evaluation
+
+``--algos`` takes profile names (``train/algos/<profile>.json``); the ``algo`` column / key of the summaries is the
+profile name.
 
 A job counts as done when its ``evaluation/summary.json`` exists; done jobs are skipped. An unfinished job's
 directory is renamed to ``<name>.incomplete-<k>`` (never deleted) before the job is run again.
@@ -28,9 +33,9 @@ from pathlib import Path
 
 import numpy as np
 
-from src.common.config import load_config
+from src.common.config import continuous_profiles, load_config
 from src.common.run_dir import make_run_dir
-from src.models.sb3_agents import ALGOS
+from src.train.train_continuous import run_name
 
 SUMMARY_FIELDS = ("algo", "seed", "run", "status", "returncode", "wall_time_s",
                   "arrived_pct", "crashed_pct", "stall_pct", "avg_reward")
@@ -47,6 +52,7 @@ def parse_seeds(tokens):
 
 
 MAX_DEFAULT_THREADS = 4
+DEFAULT_MAX_PARALLEL = 1  # one run at a time: a PPO run alone uses 16 env workers (see MACHINE_COMPUTE_LIMITS.md)
 
 
 def default_threads(max_parallel):
@@ -56,12 +62,12 @@ def default_threads(max_parallel):
 
 
 def plan_jobs(algos, seeds, sets=()):
-    """One job per (algo, seed); the run name is the profile's description + seed, e.g. ``sac_speed_v1_seed-03``."""
+    """One job per (algo, seed), named ``<profile>_<description>_seed-<NN>`` (``run_name``)."""
     jobs = []
     for algo in algos:
-        description = load_config(sets=sets, algo=algo)["description"]
+        config = load_config(sets=sets, algo=algo)
         for seed in seeds:
-            jobs.append({"algo": algo, "seed": seed, "name": f"{description}_seed-{seed:02d}"})
+            jobs.append({"algo": algo, "seed": seed, "name": run_name(config, seed), "notes": config["notes"]})
     return jobs
 
 
@@ -161,16 +167,18 @@ def format_summary(rows, per_algo):
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Run train_continuous for every (algorithm, seed) in parallel")
-    parser.add_argument("--algos", nargs="+", choices=sorted(ALGOS), help="algorithms to train")
+    parser.add_argument("--algos", nargs="+", choices=continuous_profiles(),
+                        help="algorithm profiles to train (train/algos/<profile>.json)")
     parser.add_argument("--seeds", nargs="+", help="seeds, e.g. 1-5 or 1 2 3")
     parser.add_argument("--steps", type=int, help="env steps per run (default: the profile's train.total_timesteps)")
     parser.add_argument("--set", action="append", default=[], metavar="KEY.PATH=VALUE",
                         help="config override passed to every run (must exist in every algo's profile)")
     parser.add_argument("--max-parallel", type=int,
-                        help="number of runs at the same time (default 3; with --resume: the saved value)")
+                        help=f"number of runs at the same time (default {DEFAULT_MAX_PARALLEL}; "
+                             f"with --resume: the saved value)")
     parser.add_argument("--torch-threads", type=int,
                         help="torch / OpenMP threads per run (default: CPU count / max-parallel, at most 4)")
-    parser.add_argument("--name", default="step1", help="suffix of the matrix directory name")
+    parser.add_argument("--name", help="suffix of the matrix directory name (default: description from train.json)")
     parser.add_argument("--out", help="matrix directory (default: runs/matrix/<timestamp>_<name>)")
     parser.add_argument("--resume", help="matrix directory to resume: repeats its matrix.json arguments")
     parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")
@@ -188,25 +196,31 @@ def main(argv=None):
         if not args.algos or not args.seeds:
             raise SystemExit("--algos and --seeds are required (or --resume)")
         algos, seeds, steps, sets = args.algos, parse_seeds(args.seeds), args.steps, args.set
-        max_parallel, torch_threads = args.max_parallel or 3, args.torch_threads
+        max_parallel, torch_threads = args.max_parallel or DEFAULT_MAX_PARALLEL, args.torch_threads
         out_dir = None
     torch_threads = torch_threads or default_threads(max_parallel)
     jobs = plan_jobs(algos, seeds, sets)  # fails early on a bad --set or algo
+    if args.resume and "names" in saved:  # keep the original run names even if train.json changed since
+        jobs = [dict(j, name=saved["names"][f"{j['algo']}/{j['seed']}"]) for j in jobs]
 
     if args.dry_run:
         for job in jobs:
             print(" ".join(job_command(job, out_dir or "runs/matrix/<timestamp>", steps, sets, torch_threads)))
         return None
     if out_dir is None:
-        out_dir = Path(args.out) if args.out else make_run_dir("matrix", args.name)
+        out_dir = Path(args.out) if args.out else make_run_dir(
+            "matrix", args.name or load_config(sets=sets, algo=algos[0])["description"])
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "matrix.json").write_text(json.dumps(
             {"algos": algos, "seeds": seeds, "steps": steps, "set": sets, "max_parallel": max_parallel,
-             "torch_threads": torch_threads}, indent=2))
+             "torch_threads": torch_threads, "names": {f"{j['algo']}/{j['seed']}": j["name"] for j in jobs}},
+            indent=2))
 
     todo = [j for j in jobs if not is_done(out_dir / j["name"])]
     print(f"=== Matrix {out_dir}: {len(jobs)} runs, {len(jobs) - len(todo)} already done, {len(todo)} to run, "
           f"{max_parallel} in parallel, {torch_threads} torch threads each")
+    if jobs[0]["notes"]:
+        print(f"    notes: {jobs[0]['notes']}")
     for job in todo:
         moved = set_aside(out_dir / job["name"])
         if moved:

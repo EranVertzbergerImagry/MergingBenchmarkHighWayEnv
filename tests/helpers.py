@@ -126,7 +126,7 @@ def tiny_training_config(algo):
     """Profile with hyper-parameters shrunk so a few hundred steps exercise every code path in seconds."""
     config = continuous_test_config(algo)
     hp = config["agent"]["hyperparameters"]
-    if algo == "ppo":
+    if config["agent"]["algo"] == "ppo":
         hp.update(n_steps=32, batch_size=32, n_epochs=1)
         config["agent"]["n_envs"] = 2
     else:

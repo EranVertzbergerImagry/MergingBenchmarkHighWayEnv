@@ -11,15 +11,40 @@ The defaults live in four JSON files:
 |---|---|---|
 | `src/simulation/env.json` | `env.*` | traffic, rewards, `duration` (s), `policy_frequency` (Hz), observation, action, `spawn_entry` |
 | `src/models/model_conf.json` | `agent.model.*` | network architecture |
-| `src/train/train.json` | `description`, `agent.*`, `train.*` | DQN hyper-parameters, exploration, device, episodes, seed |
+| `src/train/train.json` | `description`, `notes`, `agent.*`, `train.*` | DQN hyper-parameters, exploration, device, episodes, seed |
 | `src/evaluate/evaluate.json` | `evaluate.*` | `episodes`, `seed_base`, `demo_episodes` |
-| `src/train/algos/<algo>.json` | see below | continuous-action profiles: `sac`, `td3`, `ppo` |
+| `src/train/algos/<profile>.json` | see below | continuous-action profiles: `sac`, `td3`, `ppo`, `ppo_v2` |
 
-**Algorithm profiles (continuous target-speed agents).** `--algo sac|td3|ppo` loads `src/train/algos/<algo>.json`,
+**Algorithm profiles (continuous target-speed agents).** `--algo <profile>` loads `src/train/algos/<profile>.json`,
 which *replaces* `env.action` (with the continuous target-speed action), `agent.*` (SB3 algorithm, `device`, `n_envs`,
-`policy`, `hyperparameters`, TD3 `action_noise`; `agent.model` stays `model_conf.json`), `train.*` and `description`.
-The rest of the env is unchanged, so only the action interface differs from the DQN. `--set` is applied after the
-profile, e.g. `--set agent.hyperparameters.learning_rate=1e-4`.
+`policy`, `hyperparameters`, TD3 `action_noise`; `agent.model` stays `model_conf.json`) and `train.*`, and records the
+profile name as `profile` in the resolved config. `description` and `notes` are not in profiles (see below). The rest of the env is unchanged, so only the action
+interface differs from the DQN. `--set` is applied after the profile, e.g.
+`--set agent.hyperparameters.learning_rate=1e-4`.
+
+The profile name and the algorithm are separate: the SB3 algorithm is the profile's `agent.algo`. `ppo_v2` (experiment
+1, stabilized PPO) is a PPO profile that adds two optional `agent` keys:
+
+| Key | Meaning |
+|---|---|
+| `agent.policy_class` | `MlpPolicy` (default) or `BoundedMeanPolicy` (PPO only: Gaussian mean `tanh`-bounded to [−1, 1], `src/models/ppo_policies.py`) |
+| `agent.learning_rate_schedule` | `{"type": "linear", "initial": a, "final": b}`: the learning rate goes linearly from `a` to `b` over the run; replaces `hyperparameters.learning_rate` (which `ppo_v2` doesn't have) |
+
+`ppo_v2` vs `ppo`: `BoundedMeanPolicy`, `log_std_init` −1 (std ≈ 0.37), learning rate 1e-4 → 0, `n_steps` 256,
+`batch_size` 512, `n_epochs` 5, `target_kl` 0.015; everything else equal.
+
+**Experiment label: `description` and `notes`, set only in `src/train/train.json`.** They apply to every run, DQN and
+every profile; a profile that contains either key is an error. Change them per run with `--set description=...` /
+`--set notes="..."`.
+
+- `description`: short label naming the output folders. Characters other than letters, digits and `._-` become `_`
+  (`"Improving PPO"` → `Improving_PPO`).
+  - DQN run: `runs/training/<timestamp>_<description>/`
+  - continuous run: `runs/training/<timestamp>_<profile>_<description>_seed-<NN>/`
+  - matrix: `runs/matrix/<timestamp>_<description>/` (unless `--name`), with runs `<profile>_<description>_seed-<NN>/`
+- `notes`: free text saying what the experiment tests, e.g. `"constant LR 1e-4, clip_range 0.05, target_kl 0.0005"`.
+  Saved in every run's `config.json` (and `manifest.json` of continuous runs) and printed at the start of training and
+  of a matrix.
 
 Every command accepts `--set KEY.PATH=VALUE` (repeatable), which changes any existing key for that run only. Values are
 JSON (`5`, `0.99`, `null`, `true`, `[0, 4.5, 9]`); anything else is taken as a string. `train` and `evaluate` also accept
@@ -61,7 +86,7 @@ under `runs/training/<timestamp>_<description>/`.
 Run folder: `config.json`, `episodes.csv`, `training_progress.html` (auto-refreshes), `checkpoint-*.tar`, TensorBoard
 `events.*` (`tensorboard --logdir runs/training`), `evaluation/`, `videos/`.
 
-### Train a continuous agent: `python -m src.train.train_continuous --algo sac|td3|ppo`
+### Train a continuous agent: `python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2`
 
 SAC / TD3 / PPO (Stable-Baselines3) on the same ego-attention encoder. The action `u ∈ [−1, 1]` sets the ego's target
 speed `(u + 1) · 4.5` m/s (−1 → 0, 0 → 4.5, +1 → 9), tracked by the same controller as the DQN's ego. Afterwards
@@ -69,14 +94,14 @@ speed `(u + 1) · 4.5` m/s (−1 → 0, 0 → 4.5, +1 → 9), tracked by the sam
 
 | Option | Meaning |
 |---|---|
-| `--algo A` | required: `sac`, `td3` or `ppo` |
+| `--algo A` | required: a profile, `sac`, `td3`, `ppo` or `ppo_v2` |
 | `--steps N` | environment steps (default `train.total_timesteps` = 300 000) |
 | `--seed S` | seed for `random`, `numpy`, `torch`, SB3 and the envs (env *i* gets `S + i`) (default 0) |
 | `--n-envs N` | parallel envs (profile: 1 for SAC/TD3, 16 subprocess envs for PPO) |
 | `--device D` | `auto` (GPU if available; SAC/TD3 default), `cpu` (PPO default), `cuda` |
 | `--torch-threads N` | limit torch CPU threads (for several runs at once) |
 | `--init-from CKPT` | warm-start from a `.zip` of the same algorithm (step counter continues) |
-| `--out DIR` | run folder (default `runs/training/<timestamp>_<algo>_speed_v1_seed-<NN>/`) |
+| `--out DIR` | run folder (default `runs/training/<timestamp>_<profile>_<description>_seed-<NN>/`) |
 | `--no-evaluate` | skip the end-of-training evaluation |
 | `--config FILE`, `--set K=V` | config overrides (after the profile) |
 
@@ -92,23 +117,39 @@ Run folder: `config.json`, `manifest.json` (git commit + dirty flag, package ver
 `evaluation/`, `videos/` (demo episodes on seeds `evaluate.seed_base + i`; skip with `--no-demo`). The debug trace
 doesn't support continuous agents yet.
 
+PPO runs (`agent.algo` = `ppo`, so `ppo` and `ppo_v2`) also write `ppo_diagnostics.csv`, one row per rollout, and the
+same values to TensorBoard as `diag/*`:
+
+| Column | Meaning |
+|---|---|
+| `saturation_frac`, `sat_high_frac` | share of the rollout's actions with \|clip(u)\| ≥ 0.99, and with clip(u) ≥ 0.99 (v_ref ≥ 8.96 m/s) |
+| `mean_action_mean`, `mean_action_std` | mean / std of the policy *mean* over the rollout's observations |
+| `pre_tanh_abs_mean` | mean \|`action_net` output\| (before the tanh of `BoundedMeanPolicy`; for `MlpPolicy` it is the mean itself) |
+| `policy_std` | exp(log_std) |
+| `epochs_completed` | optimizer steps of the update on this rollout / minibatches per epoch; below `n_epochs` means `target_kl` stopped it |
+| `approx_kl`, `clip_fraction`, `explained_variance`, `std`, `learning_rate`, `*_loss` | SB3's `train/*` of the update on this rollout |
+
+In TensorBoard, SB3 logs `train/*` (and `diag/epochs_completed`) one rollout later than the rollout they belong to.
+
 ### Training matrix: `python -m src.train.run_matrix`
 
-Runs `train_continuous` for every (algorithm, seed) as parallel processes, each with its own log.
+Runs `train_continuous` for every (profile, seed) as parallel processes, each with its own log. Run folders are named
+`<profile>_<description>_seed-<NN>`, e.g. `ppo_v2_Improving_PPO_seed-01` (`description` from `train.json`). The run
+names are saved in `matrix.json`, so `--resume` finds the runs even if `train.json` changed since.
 
 | Option | Meaning |
 |---|---|
-| `--algos A [A ...]`, `--seeds 1-5` (or `1 2 5`) | the matrix |
+| `--algos A [A ...]`, `--seeds 1-5` (or `1 2 5`) | the matrix (`--algos` takes profile names, e.g. `ppo_v2`) |
 | `--steps N` | steps per run (default: the profile's) |
-| `--max-parallel K` | runs at the same time (default 3). PPO already uses 16 env processes per run |
+| `--max-parallel K` | runs at the same time (default 1). PPO already uses 16 env processes per run; SAC / TD3 (1 env each) can run several in parallel, e.g. `--max-parallel 3` |
 | `--torch-threads N` | torch / OpenMP threads per run (default CPU count / K, at most 4). When running several matrices at once, set it explicitly: the default only knows about its own matrix |
 | `--set K=V` | passed to every run; the key must exist in every chosen profile |
-| `--out DIR`, `--name NAME` | matrix folder (default `runs/matrix/<timestamp>_<NAME>/`, NAME = `step1`) |
+| `--out DIR`, `--name NAME` | matrix folder (default `runs/matrix/<timestamp>_<NAME>/`, NAME = `description` from `train.json`) |
 | `--resume DIR` | rerun what didn't finish, with the saved arguments; finished runs are skipped, unfinished ones renamed `<run>.incomplete-<k>` (never deleted) |
 | `--dry-run` | print the commands only |
 
 Matrix folder: one run folder and one `.log` per job, `matrix.json` (arguments), `matrix_summary.csv` (status and final
-evaluation per run), `matrix_summary.json` (mean ± std over seeds per algorithm).
+evaluation per run), `matrix_summary.json` (mean ± std over seeds per profile).
 
 ### Evaluate: `python -m src.evaluate.evaluate`
 
@@ -118,7 +159,7 @@ same numbers.
 | Option | Meaning |
 |---|---|
 | `--reference` | the reference model `src/models/checkpoints/exp7_reference.tar` |
-| `--checkpoint CKPT` | any checkpoint: `.tar` (DQN) or `.zip` (SAC / TD3 / PPO; the algorithm is read from the run's `config.json`) |
+| `--checkpoint CKPT` | any checkpoint: `.tar` (DQN) or `.zip` (SAC / TD3 / PPO; the profile is read from the run's `config.json`) |
 | `--policy random` | uniform-random baseline (with `--algo sac`: uniform-random continuous action) |
 | `--algo A` | algorithm profile, if it can't be read from the checkpoint's run folder |
 | `--episodes N`, `--seed-base S` | number of episodes (default 1000), first seed (default 0) |
@@ -172,6 +213,38 @@ Step-by-step table of one episode: action, Q-values, reward, three most-attended
 Options: `--checkpoint CKPT`, `--random-spawn`, `--out FILE.npz` (save all arrays), `--set K=V`.
 
 ## Recipes
+
+**Try a variant of a continuous-agent configuration** (e.g. PPO). Either edit the profile and set `description` /
+`notes` in `src/train/train.json`, then simply run
+`nohup python -m src.train.run_matrix --algos ppo_v2 --seeds 1-3 > runs/matrix.log 2>&1 &`,
+or leave the JSON files alone and pass every change as `--set`, including the label:
+
+```bash
+# 1. smoke check: one seed, 25k steps, no demo videos
+OMP_NUM_THREADS=5 MKL_NUM_THREADS=5 python -m src.train.train_continuous --algo ppo_v2 --seed 1 --steps 25000 \
+    --torch-threads 5 --no-demo \
+    --set agent.learning_rate_schedule.final=1e-4 \
+    --set description=constlr --set notes="constant LR 1e-4" \
+    --out runs/training/smoke_ppo_v2_constlr_seed-01
+
+# 2. full comparison: 3 seeds, 300k steps each, one run at a time (PPO uses 16 env workers per run)
+nohup python -m src.train.run_matrix --algos ppo_v2 --seeds 1-3 --max-parallel 1 --torch-threads 5 \
+    --set agent.learning_rate_schedule.final=1e-4 \
+    --set description=constlr --set notes="constant LR 1e-4" > runs/ppo_v2_constlr_matrix.log 2>&1 &
+
+# 3. follow it
+tensorboard --logdir runs/matrix --port 6006       # http://localhost:6006
+```
+
+- Any existing key can be changed this way, e.g. `--set agent.hyperparameters.target_kl=null`,
+  `--set agent.hyperparameters.batch_size=2048`, `--set agent.n_envs=16`, `--set agent.policy.log_std_init=-0.5`.
+  A key that isn't in the profile is an error (to add one, add it to the JSON).
+- Change `description` for every new variant; otherwise its folders get the same names as the previous experiment's.
+- The resolved settings, including `notes`, are saved in each run's `config.json`, so a variant can be reproduced from
+  its run folder.
+- A variant you keep using should become its own profile: copy `src/train/algos/<profile>.json` to a new name.
+- Before raising `agent.n_envs` or `--max-parallel`, check `documentation/MACHINE_COMPUTE_LIMITS.md` (at most about 30
+  busy threads in total; each PPO run uses `n_envs` env workers plus its torch threads).
 
 **Evaluate and record videos at 5 Hz with a model trained at 1 Hz** (the zero-shot test from experiment 8):
 

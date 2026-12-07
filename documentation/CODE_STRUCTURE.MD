@@ -25,6 +25,7 @@ ExperimentingWithHighwayEnv/
 │   │   ├── models.py
 │   │   ├── encoder.py
 │   │   ├── sb3_agents.py
+│   │   ├── ppo_policies.py
 │   │   ├── model_conf.json
 │   │   └── checkpoints/               # *.tar stay local (git-ignored); only *.sha256 sidecars are committed
 │   │       ├── exp7_reference.tar
@@ -35,7 +36,7 @@ ExperimentingWithHighwayEnv/
 │   │   ├── run_matrix.py
 │   │   ├── episode_stats.py
 │   │   ├── sb3_callbacks.py
-│   │   ├── algos/                     # sac.json, td3.json, ppo.json: continuous-action profiles
+│   │   ├── algos/                     # sac.json, td3.json, ppo.json, ppo_v2.json: continuous-action profiles
 │   │   ├── train.json
 │   │   └── training_tracker.py
 │   ├── evaluate/
@@ -95,7 +96,8 @@ ExperimentingWithHighwayEnv/
 | `load_checkpoint` / `save_checkpoint` with sha256 sidecar verification, `q_values`, `attention` | `models.py` |
 | `load_policy(agent_cfg, path, env)`: `.tar` → DQN, `.zip` → SB3 agent | `models.py` |
 | `EgoAttentionExtractor`: the DQN's ego-attention trunk (without its output MLP) as an SB3 feature extractor; `load_dqn_trunk` | `encoder.py` |
-| `build_sb3_agent` / `load_sb3_agent` (SAC, TD3, PPO with separate encoders for actor and critics, heads `[64, 64]`); `ContinuousAgent` with the DQN's `act` / `eval` interface, `.zip` + sha256 sidecar | `sb3_agents.py` |
+| `build_sb3_agent` / `load_sb3_agent` (SAC, TD3, PPO with separate encoders for actor and critics, heads `[64, 64]`; optional `policy_class` and linear learning-rate schedule); `ContinuousAgent` with the DQN's `act` / `eval` interface, `.zip` + sha256 sidecar | `sb3_agents.py` |
+| `BoundedMeanPolicy`: PPO policy with a tanh-bounded Gaussian mean (profile `ppo_v2`) | `ppo_policies.py` |
 | Architecture: embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64 | `model_conf.json` |
 | Reference trained weights (437 KB, local only; the committed `.sha256` verifies the local copy) | `checkpoints/` |
 
@@ -104,13 +106,13 @@ ExperimentingWithHighwayEnv/
 | Functionality | Location |
 |---|---|
 | CLI + training loop (rl-agents `Evaluation.train`), seeding of env / `random` / `numpy` / `torch`, warm start, end-of-training evaluation + demo | `train.py` |
-| DQN hyper-parameters (γ, replay, target update, batch, optimizer, exploration, device), episodes, seed | `train.json` |
+| Experiment label for every run (`description`: output folder names, `notes`: what it tests); DQN hyper-parameters (γ, replay, target update, batch, optimizer, exploration, device), episodes, seed | `train.json` |
 | Per-episode CSV logging (`episodes.csv`) + periodic refresh of the training plot | `training_tracker.py` |
 | CLI + SB3 training loop for SAC / TD3 / PPO: seeding, vectorized envs, warm start, manifest, end-of-training evaluation | `train_continuous.py` |
-| Profiles: continuous action, SB3 hyper-parameters, training-run settings (`load_config(algo=...)`) | `algos/*.json` |
+| Profiles: continuous action, SB3 hyper-parameters, training-run settings (`load_config(algo=<profile>)`; the SB3 algorithm is `agent.algo`; no `description` / `notes`, those are only in `train.json`) | `algos/*.json` |
 | `EpisodeStatsWrapper`: per-episode outcome, reward components, speed and action statistics in `info` (works in subprocess envs) | `episode_stats.py` |
-| SB3 callbacks: `episodes.csv`, periodic deterministic evaluation (`eval_curve.csv`, best checkpoint), periodic checkpoints | `sb3_callbacks.py` |
-| Parallel {algorithm} × {seed} training runs, resumable, summary over seeds | `run_matrix.py` |
+| SB3 callbacks: `episodes.csv`, periodic deterministic evaluation (`eval_curve.csv`, best checkpoint), periodic checkpoints, PPO diagnostics (`ppo_diagnostics.csv`) | `sb3_callbacks.py` |
+| Parallel {profile} × {seed} training runs, resumable, summary over seeds | `run_matrix.py` |
 
 ### `evaluate/`: measuring.
 
@@ -171,7 +173,7 @@ its CLI calls `evaluate` and `visualize.demo` after training. `train.sb3_callbac
 
 ```bash
 python -m src.train.train            [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
-python -m src.train.train_continuous --algo sac|td3|ppo [--steps N] [--seed S] [--set key=value ...]
+python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2 [--steps N] [--seed S] [--set key=value ...]
 python -m src.train.run_matrix       --algos sac td3 ppo --seeds 1-5 [--steps N] [--max-parallel K] | --resume DIR
 python -m src.evaluate.evaluate      --reference | --checkpoint CKPT(.tar|.zip) | --policy random  [--algo A] [--episodes N] [--random-spawn]
 python -m src.visualize.demo         [--checkpoint CKPT] [--episodes N]

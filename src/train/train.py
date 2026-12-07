@@ -53,6 +53,8 @@ def train(config, run_dir, init_from=None, display=False):
     tracker = TrainingTracker(episodes_csv, plot_path=plot_path, description=config["description"],
                               plot_interval=params.get("plot_interval", 50))
     print(f"=== Training {params['episodes']} episodes, seed {seed} -> {run_dir}")
+    if config.get("notes"):
+        print(f"    notes: {config['notes']}")
     evaluation = Evaluation(env, agent, directory=run_dir.parent, run_directory=run_dir.name,
                             num_episodes=params["episodes"], training=True, sim_seed=seed,
                             display_env=display, display_agent=display, display_rewards=False,

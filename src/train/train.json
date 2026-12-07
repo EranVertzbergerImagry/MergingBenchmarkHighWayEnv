@@ -1,8 +1,9 @@
 {
-  "description": "ego_attention_2h_random_dest_ego_centric",
+  "description": "Improving_PPO",
+  "notes": "changed the learning rate scheduler to not modify the learning rate and keep it constant. the idea is to regulate step size using the PPO clipping method and target kl. so reduced the clip_range to 0.05 and target_kl to 0.0005, last training has not converged so longer training 1 M steps",
   "episodes": 10000,
   "seed": 0,
-  "plot_interval": 50,
+  "plot_interval": 50, 
   "evaluate_on_end": true,
   "demo_on_end": true,
   "agent": {

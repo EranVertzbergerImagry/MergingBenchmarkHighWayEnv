@@ -3,15 +3,18 @@
     python -m src.train.train_continuous --algo sac                       # profile defaults (300k steps, seed 0)
     python -m src.train.train_continuous --algo td3 --seed 3 --steps 500000
     python -m src.train.train_continuous --algo ppo --n-envs 8 --set agent.hyperparameters.ent_coef=0.01
+    python -m src.train.train_continuous --algo ppo_v2 --seed 1          # a second PPO profile (agent.algo "ppo")
     python -m src.train.train_continuous --algo sac --init-from runs/training/<run>/checkpoint-final.zip
 
-Settings come from ``train/algos/<algo>.json`` (see ``common/config.py``). Each run writes to
-``runs/training/<timestamp>_<algo>_speed_v1_seed-<NN>/`` (or ``--out``):
+``--algo`` names a profile: settings come from ``train/algos/<profile>.json`` (see ``common/config.py``); the SB3
+algorithm is its ``agent.algo``. ``description`` / ``notes`` come from ``train/train.json``. Each run writes to
+``runs/training/<timestamp>_<profile>_<description>_seed-<NN>/`` (or ``--out``):
 
     config.json             resolved config
     manifest.json           git commit, package versions, device, seed, steps, wall time, eval seeds
     episodes.csv            one row per training episode (outcome, reward components, speed, action statistics)
     eval_curve.csv          deterministic evaluation every train.eval_interval steps on seeds eval_seed_base + i
+    ppo_diagnostics.csv     (PPO only) per rollout: action saturation, policy mean / std, epochs run, approx_kl, ...
     training_progress.html  return / length curves
     tb/                     TensorBoard (SB3 losses, entropy, rolling rates, eval results)
     checkpoint-<steps>.zip, checkpoint-best.zip (best eval return), checkpoint-final.zip (+ .sha256 sidecars)
@@ -33,13 +36,14 @@ from stable_baselines3.common.callbacks import CallbackList
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-from src.common.config import available_algos, load_config, save_config
+from src.common.config import continuous_profiles, load_config, save_config
 from src.common.manifest import write_manifest
-from src.common.run_dir import make_run_dir
-from src.models.sb3_agents import ALGOS, build_sb3_agent, load_sb3_agent
+from src.common.run_dir import make_run_dir, slug
+from src.models.sb3_agents import build_sb3_agent, load_sb3_agent
 from src.simulation.env_factory import make_env
 from src.train.episode_stats import EpisodeStatsWrapper
-from src.train.sb3_callbacks import CheckpointEveryCallback, EpisodeLogCallback, PeriodicEvalCallback
+from src.train.sb3_callbacks import (CheckpointEveryCallback, EpisodeLogCallback, PeriodicEvalCallback,
+                                     PPODiagnosticsCallback)
 from src.visualize.plotting import generate_training_plot
 
 VEC_ENVS = {"dummy": DummyVecEnv, "subproc": SubprocVecEnv}
@@ -51,9 +55,10 @@ def seed_everything(seed):
     torch.manual_seed(seed)
 
 
-def run_name(config):
-    """``<algo>_<action>_<env-version>_seed-<NN>``, e.g. ``sac_speed_v1_seed-03`` (description + seed)."""
-    return f"{config['description']}_seed-{config['train']['seed']:02d}"
+def run_name(config, seed=None):
+    """``<profile>_<description>_seed-<NN>``, e.g. ``ppo_v2_Improving_PPO_seed-03`` (description from train.json)."""
+    seed = config["train"]["seed"] if seed is None else seed
+    return f"{config['profile']}_{slug(config['description'])}_seed-{seed:02d}"
 
 
 def _make_training_env(env_cfg, single_thread=False):
@@ -92,22 +97,28 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
     agent.train()
 
     start = time.time()
-    manifest = dict(algo=agent_cfg["algo"], seed=seed, device=str(agent.device), n_envs=agent_cfg["n_envs"],
+    manifest = dict(algo=agent_cfg["algo"], profile=config.get("profile"), notes=config.get("notes", ""), seed=seed,
+                    device=str(agent.device), n_envs=agent_cfg["n_envs"],
                     total_timesteps=params["total_timesteps"], init_from=str(init_from) if init_from else None,
                     eval_during_training={"episodes": params["eval_episodes"], "seed_base": params["eval_seed_base"]},
                     finished=False)
     write_manifest(run_dir / "manifest.json", **manifest)
 
     episodes_csv, plot_path = run_dir / "episodes.csv", run_dir / "training_progress.html"
-    callbacks = CallbackList([
+    callbacks = [
         EpisodeLogCallback(episodes_csv, plot_path, config["description"], params["plot_interval"], start_time=start),
         PeriodicEvalCallback(config["env"], run_dir / "eval_curve.csv", params["eval_interval"],
                              params["eval_episodes"], params["eval_seed_base"], run_dir / "checkpoint-best.zip",
                              start_time=start, verbose=1),
         CheckpointEveryCallback(run_dir, params["checkpoint_interval"]),
-    ])
+    ]
+    if agent_cfg["algo"] == "ppo":
+        callbacks.append(PPODiagnosticsCallback(run_dir / "ppo_diagnostics.csv"))
+    callbacks = CallbackList(callbacks)
     print(f"=== Training {agent_cfg['algo'].upper()} for {params['total_timesteps']} steps, seed {seed}, "
           f"{agent_cfg['n_envs']} env(s), device {agent.device} -> {run_dir}")
+    if config.get("notes"):
+        print(f"    notes: {config['notes']}")
     agent.model.learn(total_timesteps=params["total_timesteps"], callback=callbacks, tb_log_name="run",
                       reset_num_timesteps=init_from is None, progress_bar=False)
     agent.save(run_dir / "checkpoint-final.zip")
@@ -123,9 +134,9 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
 
 
 def build_parser():
-    continuous = [a for a in available_algos() if a in ALGOS]
     parser = argparse.ArgumentParser(description="Train a continuous target-speed agent (SAC / TD3 / PPO)")
-    parser.add_argument("--algo", required=True, choices=continuous, help="algorithm profile (train/algos/)")
+    parser.add_argument("--algo", required=True, choices=continuous_profiles(),
+                        help="algorithm profile (train/algos/<profile>.json), e.g. sac, td3, ppo, ppo_v2")
     parser.add_argument("--config", help="JSON file with overrides of the resolved config")
     parser.add_argument("--set", action="append", default=[], metavar="KEY.PATH=VALUE",
                         help="override one config value, e.g. --set agent.hyperparameters.gamma=0.99 (repeatable)")
