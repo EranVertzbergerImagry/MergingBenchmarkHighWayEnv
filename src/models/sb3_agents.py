@@ -6,7 +6,8 @@
     algo                    "sac" | "td3" | "ppo"
     device                  SB3 device ("auto", "cpu", "cuda")
     n_envs                  number of parallel envs used for training (read by the training script)
-    policy_class            optional: "MlpPolicy" (default) or "BoundedMeanPolicy" (PPO only, ppo_policies.py)
+    policy_class            optional: "MlpPolicy" (default), "BoundedMeanPolicy" or "SquashedGaussianPPOPolicy"
+                            (both PPO only, ppo_policies.py)
     policy                  SB3 policy kwargs; net_arch = hidden layers of every actor / critic head
     action_noise            (TD3) {"type": "normal", "sigma": s}, in normalized action units
     learning_rate_schedule  optional: {"type": "linear", "initial": a, "final": b}; replaces
@@ -29,11 +30,12 @@ from stable_baselines3.common.noise import NormalActionNoise
 
 from src.models.encoder import EgoAttentionExtractor
 from src.models.models import verify_checksum, write_checksum
-from src.models.ppo_policies import BoundedMeanPolicy
+from src.models.ppo_policies import BoundedMeanPolicy, SquashedGaussianPPOPolicy
 
 ALGOS = {"sac": SAC, "td3": TD3, "ppo": PPO}
-POLICY_CLASSES = {"MlpPolicy": "MlpPolicy", "BoundedMeanPolicy": BoundedMeanPolicy}
-PPO_ONLY_POLICIES = {"BoundedMeanPolicy"}
+POLICY_CLASSES = {"MlpPolicy": "MlpPolicy", "BoundedMeanPolicy": BoundedMeanPolicy,
+                  "SquashedGaussianPPOPolicy": SquashedGaussianPPOPolicy}
+PPO_ONLY_POLICIES = {"BoundedMeanPolicy", "SquashedGaussianPPOPolicy"}
 
 
 def algo_class(agent_cfg):
@@ -111,7 +113,7 @@ def load_sb3_agent(agent_cfg, path, env=None, verify=True, **kwargs):
     """Load a ``.zip`` checkpoint saved by ``ContinuousAgent.save``; ``env`` is needed only to continue training.
 
     ``kwargs`` (e.g. ``tensorboard_log``) are set on the loaded SB3 model. The policy class (e.g.
-    ``BoundedMeanPolicy``) and the learning-rate schedule are restored from the checkpoint itself.
+    ``BoundedMeanPolicy``, ``SquashedGaussianPPOPolicy``) and the learning-rate schedule are restored from the checkpoint itself.
     """
     if verify:
         verify_checksum(path)

@@ -131,13 +131,40 @@ def test_ppo_v2_short_training_run(tmp_path):
         for key in ("approx_kl", "clip_fraction", "explained_variance", "std", "learning_rate"):
             assert np.isfinite(float(r[key])), key
     assert float(rows[0]["policy_std"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
-    assert float(rows[0]["learning_rate"]) < 1e-4  # decayed linearly from 1e-4
+    assert float(rows[0]["learning_rate"]) == pytest.approx(1e-4)  # constant (schedule 1e-4 -> 1e-4)
     assert json.loads((run_dir / "config.json").read_text())["profile"] == "ppo_v2"
     assert json.loads((run_dir / "config.json").read_text())["notes"] == "functional test: bounded mean"
     assert json.loads((run_dir / "manifest.json").read_text())["notes"] == "functional test: bounded mean"
     assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v2"
     agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
     assert isinstance(agent.model.policy, BoundedMeanPolicy)
+
+
+def test_ppo_v3_short_training_run(tmp_path):
+    """A 5k-step ppo_v3 run (tanh-squashed Gaussian, 4 subprocess envs): finite diagnostics, reloadable checkpoint."""
+    from src.models.ppo_policies import SquashedGaussianPPOPolicy
+    from src.train.sb3_callbacks import SQUASHED_DIAG_FIELDS
+    config = H.continuous_test_config("ppo_v3")
+    config["agent"]["n_envs"] = 4
+    config["train"].update(total_timesteps=5000, vec_env="subproc", eval_interval=5000, eval_episodes=2,
+                           checkpoint_interval=5000, demo_on_end=False)
+    run_dir = train_continuous(config, tmp_path / "ppo_v3")
+    rows = _rows(run_dir / "ppo_diagnostics.csv")
+    rollout = config["agent"]["n_envs"] * config["agent"]["hyperparameters"]["n_steps"]
+    assert tuple(rows[0]) == SQUASHED_DIAG_FIELDS and len(rows) == -(-5000 // rollout)
+    for r in rows:
+        assert 0 <= float(r["sampled_action_sat_frac"]) <= 1 and -1 <= float(r["det_action_mean"]) <= 1
+        assert 0 < float(r["epochs_completed"]) <= 5
+        for key in ("approx_kl", "clip_fraction", "explained_variance", "learning_rate", "value_loss",
+                    "policy_gradient_loss", "entropy_estimate", "actor_grad_norm", "post_update_ratio_max_dev"):
+            assert np.isfinite(float(r[key])), key
+        for key in ("nonfinite_old_log_prob", "nonfinite_log_prob", "nonfinite_ratio", "nonfinite_grad_steps"):
+            assert int(r[key]) == 0, key
+    assert float(rows[0]["latent_sigma"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
+    assert float(rows[0]["learning_rate"]) == pytest.approx(1e-4)  # constant
+    assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v3"
+    agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
+    assert isinstance(agent.model.policy, SquashedGaussianPPOPolicy)
 
 
 def test_infer_algo_needs_a_run_config(tmp_path):

@@ -36,7 +36,7 @@ ExperimentingWithHighwayEnv/
 │   │   ├── run_matrix.py
 │   │   ├── episode_stats.py
 │   │   ├── sb3_callbacks.py
-│   │   ├── algos/                     # sac.json, td3.json, ppo.json, ppo_v2.json: continuous-action profiles
+│   │   ├── algos/                     # sac.json, td3.json, ppo.json, ppo_v2.json, ppo_v3.json: continuous-action profiles
 │   │   ├── train.json
 │   │   └── training_tracker.py
 │   ├── evaluate/
@@ -98,6 +98,7 @@ ExperimentingWithHighwayEnv/
 | `EgoAttentionExtractor`: the DQN's ego-attention trunk (without its output MLP) as an SB3 feature extractor; `load_dqn_trunk` | `encoder.py` |
 | `build_sb3_agent` / `load_sb3_agent` (SAC, TD3, PPO with separate encoders for actor and critics, heads `[64, 64]`; optional `policy_class` and linear learning-rate schedule); `ContinuousAgent` with the DQN's `act` / `eval` interface, `.zip` + sha256 sidecar | `sb3_agents.py` |
 | `BoundedMeanPolicy`: PPO policy with a tanh-bounded Gaussian mean (profile `ppo_v2`) | `ppo_policies.py` |
+| `SquashedGaussianPPOPolicy` + `TanhLatentGaussianDistribution`: PPO with a tanh-squashed Gaussian, latent stored in the rollout buffer (profile `ppo_v3`) | `ppo_policies.py` |
 | Architecture: embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64 | `model_conf.json` |
 | Reference trained weights (437 KB, local only; the committed `.sha256` verifies the local copy) | `checkpoints/` |
 
@@ -173,7 +174,7 @@ its CLI calls `evaluate` and `visualize.demo` after training. `train.sb3_callbac
 
 ```bash
 python -m src.train.train            [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
-python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2 [--steps N] [--seed S] [--set key=value ...]
+python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2|ppo_v3 [--steps N] [--seed S] [--set key=value ...]
 python -m src.train.run_matrix       --algos sac td3 ppo --seeds 1-5 [--steps N] [--max-parallel K] | --resume DIR
 python -m src.evaluate.evaluate      --reference | --checkpoint CKPT(.tar|.zip) | --policy random  [--algo A] [--episodes N] [--random-spawn]
 python -m src.visualize.demo         [--checkpoint CKPT] [--episodes N]

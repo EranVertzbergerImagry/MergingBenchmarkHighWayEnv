@@ -45,19 +45,24 @@ def test_ppo_v2_profile_loads():
     assert cfg["profile"] == "ppo_v2" and cfg["agent"]["algo"] == "ppo"
     assert cfg["agent"]["policy_class"] == "BoundedMeanPolicy"
     assert cfg["agent"]["policy"]["log_std_init"] == -1.0
-    assert cfg["agent"]["learning_rate_schedule"] == {"type": "linear", "initial": 1e-4, "final": 0.0}
+    # the 1M-step run (runs/matrix/2026-12-07_12-54-40_Improving_PPO): constant learning rate 1e-4
+    assert cfg["agent"]["learning_rate_schedule"] == {"type": "linear", "initial": 1e-4, "final": 1e-4}
 
 
 def test_ppo_v2_differs_from_ppo_only_in_the_planned_fields():
     base, v2 = load_config(algo="ppo"), load_config(algo="ppo_v2")
-    assert v2["env"] == base["env"] and v2["train"] == base["train"] and v2["evaluate"] == base["evaluate"]
+    assert v2["env"] == base["env"] and v2["evaluate"] == base["evaluate"]
+    assert {k: v for k, v in v2["train"].items() if k != "total_timesteps"} == \
+        {k: v for k, v in base["train"].items() if k != "total_timesteps"}
+    assert v2["train"]["total_timesteps"] == 1_000_000
     assert v2["agent"]["model"] == base["agent"]["model"]
     assert {k: v for k, v in v2["agent"]["policy"].items() if k != "log_std_init"} == \
         {k: v for k, v in base["agent"]["policy"].items() if k != "log_std_init"}
-    changed = {"learning_rate", "n_steps", "batch_size", "n_epochs", "target_kl"}
+    changed = {"learning_rate", "n_steps", "batch_size", "n_epochs", "target_kl", "clip_range"}
     hp, hp_base = v2["agent"]["hyperparameters"], base["agent"]["hyperparameters"]
     assert {k: v for k, v in hp.items() if k not in changed} == {k: v for k, v in hp_base.items() if k not in changed}
-    assert (hp["n_steps"], hp["batch_size"], hp["n_epochs"], hp["target_kl"]) == (256, 512, 5, 0.015)
+    assert (hp["n_steps"], hp["batch_size"], hp["n_epochs"], hp["target_kl"], hp["clip_range"]) == \
+        (256, 512, 5, 0.0005, 0.05)
     assert "learning_rate" not in hp  # the schedule sets it
     assert {k: v for k, v in v2["agent"].items() if k not in ("policy_class", "learning_rate_schedule", "policy",
                                                                   "hyperparameters")} == \
@@ -171,7 +176,9 @@ def test_schedule_overrides_the_learning_rate(v2):
     config, env = v2
     config["agent"]["hyperparameters"]["learning_rate"] = 0.5
     model = build_sb3_agent(config["agent"], env, seed=0).model
-    assert model.lr_schedule(1.0) == pytest.approx(1e-4) and model.lr_schedule(0.0) == 0.0
+    schedule = config["agent"]["learning_rate_schedule"]
+    assert model.lr_schedule(1.0) == pytest.approx(schedule["initial"])
+    assert model.lr_schedule(0.0) == pytest.approx(schedule["final"])
 
 
 def test_save_load_keeps_policy_schedule_and_actions(v2, tmp_path):

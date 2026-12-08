@@ -8,6 +8,8 @@
 - ``CheckpointEveryCallback``: ``checkpoint-<steps>.zip`` every ``interval`` env steps
 - ``PPODiagnosticsCallback`` (PPO only): action-saturation / policy-mean statistics of every rollout and the PPO
   update statistics -> ``ppo_diagnostics.csv`` + TensorBoard ``diag/*``
+- ``SquashedPPODiagnosticsCallback`` (``SquashedGaussianPPOPolicy``): the same plus latent / executed-action
+  statistics, actor gradient norm and numerical-health counters
 """
 import csv
 import math
@@ -21,7 +23,7 @@ from stable_baselines3.common.policies import BasePolicy
 
 from src.evaluate.evaluate import run_evaluation
 from src.evaluate.report import summarize
-from src.models.ppo_policies import BoundedMeanPolicy
+from src.models.ppo_policies import BoundedMeanPolicy, SquashedGaussianPPOPolicy
 from src.models.sb3_agents import ContinuousAgent
 from src.train.episode_stats import STATS_FIELDS
 from src.visualize.plotting import generate_training_plot
@@ -173,7 +175,18 @@ def policy_mean_stats(policy, observations, chunk=4096):
     """Statistics of the policy *mean* over ``observations`` (one batched forward pass, no env steps).
 
     ``pre_tanh_abs_mean`` is the mean |action_net output|; for a plain ``MlpPolicy`` that output is the mean itself.
+    For ``SquashedGaussianPPOPolicy`` the mean statistics are those of the deterministic action ``tanh(mu)``.
     """
+    pre = policy_latent_means(policy, observations, chunk)
+    means = torch.tanh(pre) if isinstance(policy, (BoundedMeanPolicy, SquashedGaussianPPOPolicy)) else pre
+    means = means.cpu().numpy().reshape(-1)
+    return {"mean_action_mean": float(means.mean()), "mean_action_std": float(means.std()),
+            "pre_tanh_abs_mean": float(pre.abs().mean()), "policy_std": float(torch.exp(policy.log_std).mean())}
+
+
+@torch.no_grad()
+def policy_latent_means(policy, observations, chunk=4096):
+    """``action_net`` output (before any tanh) for ``observations``, shape (N, action_dim)."""
     obs = torch.as_tensor(np.asarray(observations), dtype=torch.float32, device=policy.device)
     pre = []
     for i in range(0, len(obs), chunk):
@@ -181,11 +194,7 @@ def policy_mean_stats(policy, observations, chunk=4096):
         features = BasePolicy.extract_features(policy, obs[i:i + chunk], policy.pi_features_extractor)
         latent_pi = policy.mlp_extractor.forward_actor(features)
         pre.append(policy.action_net(latent_pi))
-    pre = torch.cat(pre)
-    means = torch.tanh(pre) if isinstance(policy, BoundedMeanPolicy) else pre
-    means = means.cpu().numpy().reshape(-1)
-    return {"mean_action_mean": float(means.mean()), "mean_action_std": float(means.std()),
-            "pre_tanh_abs_mean": float(pre.abs().mean()), "policy_std": float(torch.exp(policy.log_std).mean())}
+    return torch.cat(pre)
 
 
 class PPODiagnosticsCallback(BaseCallback):
@@ -200,6 +209,8 @@ class PPODiagnosticsCallback(BaseCallback):
     rollout k + 1, next to SB3's own ``train/*`` values of that update (SB3 dumps them one rollout later).
     """
 
+    fields = DIAG_FIELDS
+
     def __init__(self, diag_csv):
         super().__init__()
         self.diag_csv = diag_csv
@@ -210,7 +221,7 @@ class PPODiagnosticsCallback(BaseCallback):
 
     def _on_training_start(self):
         with open(self.diag_csv, "w", newline="") as f:
-            csv.writer(f).writerow(DIAG_FIELDS)
+            csv.writer(f).writerow(self.fields)
         self._hook = self.model.policy.optimizer.register_step_post_hook(self._count_step)
 
     def _count_step(self, *_):
@@ -233,19 +244,29 @@ class PPODiagnosticsCallback(BaseCallback):
                **{k: float(values[f"train/{k}"]) if f"train/{k}" in values else float("nan")
                   for k in UPDATE_TRAIN_KEYS}}
         self.logger.record("diag/epochs_completed", epochs)
+        for key, value in self._update_stats(row).items():
+            self.logger.record(f"diag/{key}", value)
+            row[key] = value
         with open(self.diag_csv, "a", newline="") as f:
-            csv.writer(f).writerow([f"{row[k]:.6g}" if isinstance(row[k], float) else row[k] for k in DIAG_FIELDS])
+            csv.writer(f).writerow([f"{row[k]:.6g}" if isinstance(row[k], float) else row[k] for k in self.fields])
         self._pending = None
 
     def _on_rollout_end(self):
         self._finish_pending()  # the update on the previous rollout has run by now
         buffer = self.model.rollout_buffer
         obs = buffer.observations.reshape(-1, *buffer.obs_shape)
-        stats = {**rollout_action_stats(buffer.actions), **policy_mean_stats(self.model.policy, obs)}
+        stats = self._rollout_stats(buffer, obs)
         for key, value in stats.items():
             self.logger.record(f"diag/{key}", value)
         self.rollouts += 1
         self._pending = {"rollout": self.rollouts, "timesteps": self.num_timesteps, **stats}
+
+    def _rollout_stats(self, buffer, obs):
+        return {**rollout_action_stats(buffer.actions), **policy_mean_stats(self.model.policy, obs)}
+
+    def _update_stats(self, row):
+        """Extra statistics of the update just finished (subclasses); ``row`` holds the ones gathered so far."""
+        return {}
 
     def _on_training_end(self):
         self._finish_pending()  # the last update; SB3 never dumps its train/* values, so dump them here
@@ -253,3 +274,129 @@ class PPODiagnosticsCallback(BaseCallback):
         if self._hook is not None:
             self._hook.remove()
             self._hook = None
+
+
+SQUASHED_ROLLOUT_KEYS = ("latent_mu_mean", "latent_mu_std", "latent_mu_min", "latent_mu_max", "latent_mu_gt3_frac",
+                         "det_action_mean", "det_action_std", "det_action_sat_frac",
+                         "sampled_action_mean", "sampled_action_std", "sampled_action_sat_frac",
+                         "sampled_action_gt0999_count", "sampled_action_at_bound_count", "latent_sigma",
+                         "nonfinite_old_log_prob")
+SQUASHED_UPDATE_KEYS = ("entropy_estimate", "actor_grad_norm", "actor_grad_norm_max", "nonfinite_grad_steps",
+                        "nonfinite_log_prob", "post_update_ratio_max_dev", "nonfinite_ratio")
+SQUASHED_DIAG_FIELDS = (*DIAG_FIELDS, *SQUASHED_ROLLOUT_KEYS, *SQUASHED_UPDATE_KEYS)
+
+
+def squashed_action_stats(latent_mu, latent_samples, threshold=SATURATION_THRESHOLD):
+    """Latent mean ``mu`` (over the rollout states), deterministic action ``tanh(mu)`` and executed (sampled)
+    action ``tanh(z)`` of a ``SquashedGaussianPPOPolicy`` rollout. Pre-squash saturation (|mu| > 3, tanh(3) = 0.995)
+    and executed-action saturation (|a| > 0.99) are reported separately."""
+    mu = np.asarray(latent_mu, dtype=np.float64).reshape(-1)
+    det = np.tanh(mu)
+    a = np.tanh(np.asarray(latent_samples, dtype=np.float32)).astype(np.float64).reshape(-1)  # as executed
+    return {"latent_mu_mean": float(mu.mean()), "latent_mu_std": float(mu.std()), "latent_mu_min": float(mu.min()),
+            "latent_mu_max": float(mu.max()), "latent_mu_gt3_frac": float(np.mean(np.abs(mu) > 3.0)),
+            "det_action_mean": float(det.mean()), "det_action_std": float(det.std()),
+            "det_action_sat_frac": float(np.mean(np.abs(det) > threshold)),
+            "sampled_action_mean": float(a.mean()), "sampled_action_std": float(a.std()),
+            "sampled_action_sat_frac": float(np.mean(np.abs(a) > threshold)),
+            "sampled_action_gt0999_count": int(np.sum(np.abs(a) > 0.999)),
+            "sampled_action_at_bound_count": int(np.sum(np.abs(a) >= 1.0))}
+
+
+class SquashedPPODiagnosticsCallback(PPODiagnosticsCallback):
+    """``PPODiagnosticsCallback`` for ``SquashedGaussianPPOPolicy`` (profile ``ppo_v3``).
+
+    The rollout buffer stores latent ``z``; the base keys are computed on the executed actions: ``saturation_frac`` /
+    ``sat_high_frac`` on ``tanh(z)``, ``mean_action_*`` on ``tanh(mu)``, ``pre_tanh_abs_mean`` = mean |mu|. Extra keys:
+
+    - rollout (policy that collected it): ``latent_mu_*`` (mean, std across states, min, max, fraction |mu| > 3),
+      ``det_action_*`` (``tanh(mu)``: mean, std, fraction |a| > 0.99), ``sampled_action_*`` (executed ``tanh(z)``:
+      mean, std, fraction |a| > 0.99, count |a| > 0.999, count of float32 actions exactly +-1), ``latent_sigma``
+      (``exp(log_std)``), ``nonfinite_old_log_prob`` (count in the buffer)
+    - update on that rollout: ``entropy_estimate`` = -``train/entropy_loss`` (mean one-sample estimate of the
+      squashed-action entropy, see ``TanhLatentGaussianDistribution``); ``actor_grad_norm`` (mean) /
+      ``actor_grad_norm_max`` over the optimizer steps: L2 norm of the actor's gradients (actor encoder,
+      policy MLP, action_net, log_std) as passed to the optimizer, i.e. after SB3's global ``max_grad_norm`` clip;
+      ``nonfinite_grad_steps`` (optimizer steps with a non-finite actor or critic gradient), ``nonfinite_log_prob``
+      (count over every minibatch of the update), ``post_update_ratio_max_dev`` (max |ratio - 1| of the updated
+      policy on the whole rollout) and ``nonfinite_ratio`` (count of non-finite ratios there)
+
+    No inverse-tanh clamping counter: the latent is stored, so no ``atanh`` is ever taken.
+    """
+
+    fields = SQUASHED_DIAG_FIELDS
+
+    def __init__(self, diag_csv):
+        super().__init__(diag_csv)
+        self._grad_norms = []
+        self._nonfinite_grad_steps = 0
+        self._pre_hook = None
+        self._saved_rollout = None
+
+    def _on_training_start(self):
+        super()._on_training_start()
+        if not isinstance(self.model.policy, SquashedGaussianPPOPolicy):
+            raise TypeError("SquashedPPODiagnosticsCallback needs a SquashedGaussianPPOPolicy")
+        self._pre_hook = self.model.policy.optimizer.register_step_pre_hook(self._inspect_gradients)
+        self.model.policy.nonfinite_log_probs = 0
+
+    def _actor_parameters(self):
+        policy = self.model.policy
+        yield from policy.pi_features_extractor.parameters()
+        yield from policy.mlp_extractor.policy_net.parameters()
+        yield from policy.action_net.parameters()
+        yield policy.log_std
+
+    def _inspect_gradients(self, *_):
+        grads = [p.grad.detach() for p in self._actor_parameters() if p.grad is not None]
+        self._grad_norms.append(float(torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g)
+                                                                             for g in grads]))) if grads else 0.0)
+        if any(not torch.isfinite(p.grad).all() for p in self.model.policy.parameters() if p.grad is not None):
+            self._nonfinite_grad_steps += 1
+
+    def _rollout_stats(self, buffer, obs):
+        policy = self.model.policy
+        latent_mu = policy_latent_means(policy, obs).cpu().numpy()
+        executed = policy.unscale_action(buffer.actions)
+        stats = {**rollout_action_stats(executed), **policy_mean_stats(policy, obs),
+                 **squashed_action_stats(latent_mu, buffer.actions),
+                 "latent_sigma": float(torch.exp(policy.log_std.detach()).mean()),
+                 "nonfinite_old_log_prob": int(np.sum(~np.isfinite(buffer.log_probs)))}
+        # kept until the update on this rollout is done, to measure the ratio of the updated policy
+        self._saved_rollout = (obs.copy(), buffer.actions.reshape(-1, buffer.action_dim).copy(),
+                               buffer.log_probs.reshape(-1).copy())
+        return stats
+
+    @torch.no_grad()
+    def _post_update_ratio(self, chunk=4096):
+        obs, actions, old_log_prob = self._saved_rollout
+        policy, device = self.model.policy, self.model.policy.device
+        new = []
+        for i in range(0, len(obs), chunk):  # not evaluate_actions: its entropy estimate would draw random numbers
+            dist = policy.get_distribution(torch.as_tensor(obs[i:i + chunk], device=device))
+            new.append(dist.log_prob(torch.as_tensor(actions[i:i + chunk], device=device)).cpu().numpy())
+        ratio = np.exp(np.concatenate(new).astype(np.float64) - old_log_prob.astype(np.float64))
+        finite = np.isfinite(ratio)
+        return {"post_update_ratio_max_dev": float(np.max(np.abs(ratio[finite] - 1.0))) if finite.any() else float("nan"),
+                "nonfinite_ratio": int(np.sum(~finite))}
+
+    def _update_stats(self, row):
+        policy = self.model.policy
+        stats = {"entropy_estimate": -row["entropy_loss"],
+                 "actor_grad_norm": float(np.mean(self._grad_norms)) if self._grad_norms else float("nan"),
+                 "actor_grad_norm_max": float(np.max(self._grad_norms)) if self._grad_norms else float("nan"),
+                 "nonfinite_grad_steps": self._nonfinite_grad_steps,
+                 "nonfinite_log_prob": policy.nonfinite_log_probs}
+        if self._saved_rollout is not None:
+            stats.update(self._post_update_ratio())
+        else:
+            stats.update(post_update_ratio_max_dev=float("nan"), nonfinite_ratio=0)
+        self._grad_norms, self._nonfinite_grad_steps, policy.nonfinite_log_probs = [], 0, 0
+        self._saved_rollout = None
+        return stats
+
+    def _on_training_end(self):
+        super()._on_training_end()
+        if self._pre_hook is not None:
+            self._pre_hook.remove()
+            self._pre_hook = None

@@ -4,6 +4,7 @@
     python -m src.train.train_continuous --algo td3 --seed 3 --steps 500000
     python -m src.train.train_continuous --algo ppo --n-envs 8 --set agent.hyperparameters.ent_coef=0.01
     python -m src.train.train_continuous --algo ppo_v2 --seed 1          # a second PPO profile (agent.algo "ppo")
+    python -m src.train.train_continuous --algo ppo_v3 --seed 1          # tanh-squashed Gaussian PPO (experiment 2)
     python -m src.train.train_continuous --algo sac --init-from runs/training/<run>/checkpoint-final.zip
 
 ``--algo`` names a profile: settings come from ``train/algos/<profile>.json`` (see ``common/config.py``); the SB3
@@ -15,6 +16,7 @@ algorithm is its ``agent.algo``. ``description`` / ``notes`` come from ``train/t
     episodes.csv            one row per training episode (outcome, reward components, speed, action statistics)
     eval_curve.csv          deterministic evaluation every train.eval_interval steps on seeds eval_seed_base + i
     ppo_diagnostics.csv     (PPO only) per rollout: action saturation, policy mean / std, epochs run, approx_kl, ...
+                            (ppo_v3: + latent / executed-action statistics, actor grad norm, numerical health)
     training_progress.html  return / length curves
     tb/                     TensorBoard (SB3 losses, entropy, rolling rates, eval results)
     checkpoint-<steps>.zip, checkpoint-best.zip (best eval return), checkpoint-final.zip (+ .sha256 sidecars)
@@ -39,11 +41,12 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 from src.common.config import continuous_profiles, load_config, save_config
 from src.common.manifest import write_manifest
 from src.common.run_dir import make_run_dir, slug
+from src.models.ppo_policies import SquashedGaussianPPOPolicy
 from src.models.sb3_agents import build_sb3_agent, load_sb3_agent
 from src.simulation.env_factory import make_env
 from src.train.episode_stats import EpisodeStatsWrapper
 from src.train.sb3_callbacks import (CheckpointEveryCallback, EpisodeLogCallback, PeriodicEvalCallback,
-                                     PPODiagnosticsCallback)
+                                     PPODiagnosticsCallback, SquashedPPODiagnosticsCallback)
 from src.visualize.plotting import generate_training_plot
 
 VEC_ENVS = {"dummy": DummyVecEnv, "subproc": SubprocVecEnv}
@@ -113,7 +116,9 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
         CheckpointEveryCallback(run_dir, params["checkpoint_interval"]),
     ]
     if agent_cfg["algo"] == "ppo":
-        callbacks.append(PPODiagnosticsCallback(run_dir / "ppo_diagnostics.csv"))
+        diag_cls = SquashedPPODiagnosticsCallback if isinstance(agent.model.policy, SquashedGaussianPPOPolicy) \
+            else PPODiagnosticsCallback
+        callbacks.append(diag_cls(run_dir / "ppo_diagnostics.csv"))
     callbacks = CallbackList(callbacks)
     print(f"=== Training {agent_cfg['algo'].upper()} for {params['total_timesteps']} steps, seed {seed}, "
           f"{agent_cfg['n_envs']} env(s), device {agent.device} -> {run_dir}")
