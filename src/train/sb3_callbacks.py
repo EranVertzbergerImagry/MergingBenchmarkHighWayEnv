@@ -39,6 +39,12 @@ def _fmt(value):
     return value
 
 
+def next_multiple(steps, interval):
+    """First multiple of ``interval`` above ``steps``: the step of the next periodic event. A warm-started run begins
+    at the checkpoint's step count, not 0, so its first event is the next multiple, not ``interval``."""
+    return (steps // interval + 1) * interval
+
+
 class _Timed(BaseCallback):
     def __init__(self, start_time=None):
         super().__init__()
@@ -113,12 +119,14 @@ class PeriodicEvalCallback(_Timed):
 
     def _on_training_start(self):
         super()._on_training_start()
+        if self.interval:
+            self._next = next_multiple(self.num_timesteps, self.interval)
         with open(self.eval_csv, "w", newline="") as f:
             csv.writer(f).writerow(EVAL_FIELDS)
 
     def _on_step(self):
         if self.interval and self.num_timesteps >= self._next:
-            self._next += self.interval
+            self._next = next_multiple(self.num_timesteps, self.interval)
             self.evaluate()
         return True
 
@@ -149,9 +157,13 @@ class CheckpointEveryCallback(BaseCallback):
         self.interval = interval
         self._next = interval
 
+    def _on_training_start(self):
+        if self.interval:
+            self._next = next_multiple(self.num_timesteps, self.interval)
+
     def _on_step(self):
         if self.interval and self.num_timesteps >= self._next:
-            self._next += self.interval
+            self._next = next_multiple(self.num_timesteps, self.interval)
             ContinuousAgent(self.model).save(self.run_dir / f"checkpoint-{self.num_timesteps}.zip")
         return True
 

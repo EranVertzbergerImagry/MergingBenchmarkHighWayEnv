@@ -106,7 +106,7 @@ speed `(u + 1) · 4.5` m/s (−1 → 0, 0 → 4.5, +1 → 9), tracked by the sam
 | `--n-envs N` | parallel envs (profile: 1 for SAC/TD3, 16 subprocess envs for PPO) |
 | `--device D` | `auto` (GPU if available; SAC/TD3 default), `cpu` (PPO default), `cuda` |
 | `--torch-threads N` | limit torch CPU threads (for several runs at once) |
-| `--init-from CKPT` | warm-start from a `.zip` of the same algorithm (step counter continues) |
+| `--init-from CKPT` | warm-start from a `.zip` of the same algorithm (step counter continues; `--steps` is added to it; hyperparameters come from the checkpoint, see the recipe below) |
 | `--out DIR` | run folder (default `runs/training/<timestamp>_<profile>_<description>_seed-<NN>/`) |
 | `--no-evaluate` | skip the end-of-training evaluation |
 | `--config FILE`, `--set K=V` | config overrides (after the profile) |
@@ -299,6 +299,39 @@ as often, so it usually needs scaling down.
 python -m src.train.train --init-from src/models/checkpoints/exp7_reference.tar --episodes 2000 \
                           --set agent.optimizer.lr=5e-5 --set agent.exploration.temperature=0.05
 ```
+
+**Warm-start a continuous agent (SAC / TD3 / PPO) from an earlier run**. `run_matrix` has no warm-start option, so
+start one run per seed with `train_continuous --init-from`:
+
+```bash
+nohup python -m src.train.train_continuous --algo ppo_v3 --seed 1 --torch-threads 4 \
+    --init-from runs/matrix/<matrix>/<run>_seed-01/checkpoint-final.zip \
+    --steps 500000 \
+    --set description=ppo_v3_warmstart --set notes="warm start from <matrix> seed 1" \
+    > runs/ppo_v3_warmstart_seed-01.log 2>&1 &
+```
+
+- `--steps N` counts *additional* steps: the step counter continues from the checkpoint (1M + 500k = 1.5M). Without
+  it, the profile's `train.total_timesteps` is added.
+- The hyperparameters (learning rate, `target_kl`, `clip_range`, …), the policy class and the optimizer state come
+  from the checkpoint. The profile's values and `--set agent.hyperparameters...` only end up in `config.json`; they
+  don't change the training.
+- `--seed` reseeds the envs and RNGs; it doesn't pick the checkpoint (change the `seed-NN` in the path for that).
+- `checkpoint-<steps>.zip` or `checkpoint-best.zip` of a run work as well as `checkpoint-final.zip`.
+
+**Check what's running** (before starting a new run, see `documentation/MACHINE_COMPUTE_LIMITS.md`):
+
+```bash
+ps -eo pid,etime,cmd | grep -E "train_continuous|run_matrix" | grep -v grep   # training jobs; no output = none
+tail -3 runs/training/<run>/eval_curve.csv       # progress: last evaluations (every train.eval_interval steps)
+tail -f runs/<name>.log                          # live log (Ctrl+C stops watching, not the run)
+ps -eo pcpu,cmd --sort=-pcpu | head              # busiest processes
+free -h                                          # a PPO run needs about 6.5 GiB available
+```
+
+`etime` is the elapsed time; the `--out` path in each command is the run folder. `eval_curve.csv` columns: timesteps,
+wall time, episodes, arrived %, crashed %, stalled %, average reward. To stop a run: `kill <pid>`. For a matrix, kill
+its `run_matrix` process too, or it starts the next seed.
 
 **Random-spawn evaluation (all four entries)**: `python -m src.evaluate.evaluate --reference --random-spawn`.
 `summary.json` then also breaks results down per entry.

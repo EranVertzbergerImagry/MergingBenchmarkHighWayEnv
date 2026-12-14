@@ -87,6 +87,15 @@ def test_warm_start_continues_training(runs, tmp_path):
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["timesteps"] >= 2 * H.TINY_STEPS  # step counter continues from the checkpoint
     assert manifest["init_from"].endswith("checkpoint-final.zip")
+    # periodic evaluations / checkpoints continue on the interval grid after the resumed step count (not every step)
+    interval = config["train"]["eval_interval"]
+    start = json.loads((run_dir / "manifest.json").read_text())["timesteps"]
+    expected = list(range((start // interval + 1) * interval, manifest["timesteps"] + 1, interval))
+    assert expected and [int(r["timesteps"]) for r in _rows(out / "eval_curve.csv")] == expected
+    checkpoints = sorted(int(p.stem.split("-")[1]) for p in out.glob("checkpoint-[0-9]*.zip"))
+    assert checkpoints == list(range((start // config["train"]["checkpoint_interval"] + 1)
+                                     * config["train"]["checkpoint_interval"], manifest["timesteps"] + 1,
+                                     config["train"]["checkpoint_interval"]))
 
 
 def test_evaluate_cli_infers_the_algorithm(runs, tmp_path):

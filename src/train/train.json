@@ -1,6 +1,6 @@
 {
-  "description": "Improving_PPO",
-  "notes": "changed the learning rate scheduler to not modify the learning rate and keep it constant. the idea is to regulate step size using the PPO clipping method and target kl. so reduced the clip_range to 0.05 and target_kl to 0.0005, last training has not converged so longer training 1 M steps",
+  "description": "exp2_ppo_v3",
+  "notes": "changed batch_size from 1024 to 512 and repeated 2M to 3 M",
   "episodes": 10000,
   "seed": 0,
   "plot_interval": 50, 
