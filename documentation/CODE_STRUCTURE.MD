@@ -26,6 +26,7 @@ ExperimentingWithHighwayEnv/
 │   │   ├── encoder.py
 │   │   ├── sb3_agents.py
 │   │   ├── ppo_policies.py
+│   │   ├── policy_diagnostics.py
 │   │   ├── model_conf.json
 │   │   └── checkpoints/               # *.tar stay local (git-ignored); only *.sha256 sidecars are committed
 │   │       ├── exp7_reference.tar
@@ -36,7 +37,7 @@ ExperimentingWithHighwayEnv/
 │   │   ├── run_matrix.py
 │   │   ├── episode_stats.py
 │   │   ├── sb3_callbacks.py
-│   │   ├── algos/                     # sac.json, td3.json, ppo.json, ppo_v2.json, ppo_v3.json: continuous-action profiles
+│   │   ├── algos/                     # sac.json, td3.json, ppo.json, ppo_v2.json, ppo_v3.json, ppo_v4.json: continuous-action profiles
 │   │   ├── train.json
 │   │   └── training_tracker.py
 │   ├── evaluate/
@@ -51,7 +52,9 @@ ExperimentingWithHighwayEnv/
 │   │   ├── overlay.py
 │   │   └── viewer.py
 │   └── debug/
-│       └── trace.py
+│       ├── trace.py
+│       ├── architecture_audit.py
+│       └── std_probe.py
 ├── tests/                             # see TESTING.MD
 │   ├── conftest.py                    # fixtures (config, reference checkpoint), markers (slow, display)
 │   ├── adapters/new.py                # thin test API over src
@@ -99,6 +102,8 @@ ExperimentingWithHighwayEnv/
 | `build_sb3_agent` / `load_sb3_agent` (SAC, TD3, PPO with separate encoders for actor and critics, heads `[64, 64]`; optional `policy_class` and linear learning-rate schedule); `ContinuousAgent` with the DQN's `act` / `eval` interface, `.zip` + sha256 sidecar | `sb3_agents.py` |
 | `BoundedMeanPolicy`: PPO policy with a tanh-bounded Gaussian mean (profile `ppo_v2`) | `ppo_policies.py` |
 | `SquashedGaussianPPOPolicy` + `TanhLatentGaussianDistribution`: PPO with a tanh-squashed Gaussian, latent stored in the rollout buffer (profile `ppo_v3`) | `ppo_policies.py` |
+| `StateDependentStdSquashedGaussianPPOPolicy`: PPO v3 with a state-dependent std head `log_std(s)` (clamped), no state-independent `log_std` (profile `ppo_v4`) | `ppo_policies.py` |
+| Per-observation `mu` / `log_std` / `std` / action statistics of squashed PPO policies; fixed probe observations from scripted episodes | `policy_diagnostics.py` |
 | Architecture: embeddings 9→64→64, 2-head EgoAttention, output MLP 64-64 | `model_conf.json` |
 | Reference trained weights (437 KB, local only; the committed `.sha256` verifies the local copy) | `checkpoints/` |
 
@@ -112,7 +117,7 @@ ExperimentingWithHighwayEnv/
 | CLI + SB3 training loop for SAC / TD3 / PPO: seeding, vectorized envs, warm start, manifest, end-of-training evaluation | `train_continuous.py` |
 | Profiles: continuous action, SB3 hyper-parameters, training-run settings (`load_config(algo=<profile>)`; the SB3 algorithm is `agent.algo`; no `description` / `notes`, those are only in `train.json`) | `algos/*.json` |
 | `EpisodeStatsWrapper`: per-episode outcome, reward components, speed and action statistics in `info` (works in subprocess envs) | `episode_stats.py` |
-| SB3 callbacks: `episodes.csv`, periodic deterministic evaluation (`eval_curve.csv`, best checkpoint), periodic checkpoints, PPO diagnostics (`ppo_diagnostics.csv`) | `sb3_callbacks.py` |
+| SB3 callbacks: `episodes.csv`, periodic deterministic evaluation (`eval_curve.csv`, best checkpoint), periodic checkpoints, PPO diagnostics (`ppo_diagnostics.csv`; ppo_v4 also `state_probe_std.csv`) | `sb3_callbacks.py` |
 | Parallel {profile} × {seed} training runs, resumable, summary over seeds | `run_matrix.py` |
 
 ### `evaluate/`: measuring.
@@ -139,6 +144,8 @@ ExperimentingWithHighwayEnv/
 | Functionality | Location |
 |---|---|
 | Per-step trace of one episode: observation, Q-values, attention weights, action, reward, outcome → table and `.npz` | `trace.py` |
+| Parameter counts of instantiated PPO v3 / v4 / SAC models (actor, critic, encoders, unique trainable, SAC target) | `architecture_audit.py` |
+| `mu(s)` / `std(s)` of a ppo_v3 / ppo_v4 checkpoint on fixed probe states and over evaluation episodes | `std_probe.py` |
 
 ### `common/`: shared plumbing.
 
@@ -174,12 +181,14 @@ its CLI calls `evaluate` and `visualize.demo` after training. `train.sb3_callbac
 
 ```bash
 python -m src.train.train            [--episodes N] [--seed S] [--init-from CKPT] [--set key=value ...]
-python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2|ppo_v3 [--steps N] [--seed S] [--set key=value ...]
+python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2|ppo_v3|ppo_v4 [--steps N] [--seed S] [--set key=value ...]
 python -m src.train.run_matrix       --algos sac td3 ppo --seeds 1-5 [--steps N] [--max-parallel K] | --resume DIR
 python -m src.evaluate.evaluate      --reference | --checkpoint CKPT(.tar|.zip) | --policy random  [--algo A] [--episodes N] [--random-spawn]
 python -m src.visualize.demo         [--checkpoint CKPT] [--episodes N]
 python -m src.visualize.viewer       [--checkpoint CKPT]
 python -m src.debug.trace            --seed S [--checkpoint CKPT]
+python -m src.debug.architecture_audit [--algos ppo_v3 ppo_v4 sac] [--json FILE]
+python -m src.debug.std_probe        --algo ppo_v4 --checkpoint CKPT.zip [--episodes N]
 pytest                               # fast suite (~4–5 min)
 pytest --run-slow                    # + 1000-episode regression
 ```

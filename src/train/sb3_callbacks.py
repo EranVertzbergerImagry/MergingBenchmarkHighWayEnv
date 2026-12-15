@@ -10,6 +10,8 @@
   update statistics -> ``ppo_diagnostics.csv`` + TensorBoard ``diag/*``
 - ``SquashedPPODiagnosticsCallback`` (``SquashedGaussianPPOPolicy``): the same plus latent / executed-action
   statistics, actor gradient norm and numerical-health counters
+- ``StateDependentPPODiagnosticsCallback`` (``StateDependentStdSquashedGaussianPPOPolicy``): the same plus
+  per-observation ``mu`` / ``log_std`` / ``std`` / executed-action quantiles and ``std(s)`` on fixed probe states
 """
 import csv
 import math
@@ -23,7 +25,10 @@ from stable_baselines3.common.policies import BasePolicy
 
 from src.evaluate.evaluate import run_evaluation
 from src.evaluate.report import summarize
-from src.models.ppo_policies import BoundedMeanPolicy, SquashedGaussianPPOPolicy
+from src.models.policy_diagnostics import (DISTRIBUTION_STAT_KEYS, distribution_stats, policy_log_std_bounds,
+                                           squashed_policy_params)
+from src.models.ppo_policies import (BoundedMeanPolicy, SquashedGaussianPPOPolicy,
+                                     StateDependentStdSquashedGaussianPPOPolicy)
 from src.models.sb3_agents import ContinuousAgent
 from src.train.episode_stats import STATS_FIELDS
 from src.visualize.plotting import generate_training_plot
@@ -193,7 +198,16 @@ def policy_mean_stats(policy, observations, chunk=4096):
     means = torch.tanh(pre) if isinstance(policy, (BoundedMeanPolicy, SquashedGaussianPPOPolicy)) else pre
     means = means.cpu().numpy().reshape(-1)
     return {"mean_action_mean": float(means.mean()), "mean_action_std": float(means.std()),
-            "pre_tanh_abs_mean": float(pre.abs().mean()), "policy_std": float(torch.exp(policy.log_std).mean())}
+            "pre_tanh_abs_mean": float(pre.abs().mean()), "policy_std": policy_std_mean(policy, observations, chunk)}
+
+
+@torch.no_grad()
+def policy_std_mean(policy, observations, chunk=4096):
+    """Mean action std: ``exp(log_std)`` (state-independent), or the mean of ``std(s)`` over ``observations`` for a
+    ``StateDependentStdSquashedGaussianPPOPolicy``."""
+    if isinstance(policy, StateDependentStdSquashedGaussianPPOPolicy):
+        return float(squashed_policy_params(policy, observations, chunk)[3].mean())
+    return float(torch.exp(policy.log_std).mean())
 
 
 @torch.no_grad()
@@ -357,7 +371,13 @@ class SquashedPPODiagnosticsCallback(PPODiagnosticsCallback):
         yield from policy.pi_features_extractor.parameters()
         yield from policy.mlp_extractor.policy_net.parameters()
         yield from policy.action_net.parameters()
-        yield policy.log_std
+        yield from self._std_parameters()
+
+    def _std_parameters(self):
+        yield self.model.policy.log_std
+
+    def _latent_sigma(self, obs):
+        return float(torch.exp(self.model.policy.log_std.detach()).mean())
 
     def _inspect_gradients(self, *_):
         grads = [p.grad.detach() for p in self._actor_parameters() if p.grad is not None]
@@ -372,7 +392,7 @@ class SquashedPPODiagnosticsCallback(PPODiagnosticsCallback):
         executed = policy.unscale_action(buffer.actions)
         stats = {**rollout_action_stats(executed), **policy_mean_stats(policy, obs),
                  **squashed_action_stats(latent_mu, buffer.actions),
-                 "latent_sigma": float(torch.exp(policy.log_std.detach()).mean()),
+                 "latent_sigma": self._latent_sigma(obs),
                  "nonfinite_old_log_prob": int(np.sum(~np.isfinite(buffer.log_probs)))}
         # kept until the update on this rollout is done, to measure the ratio of the updated policy
         self._saved_rollout = (obs.copy(), buffer.actions.reshape(-1, buffer.action_dim).copy(),
@@ -412,3 +432,67 @@ class SquashedPPODiagnosticsCallback(PPODiagnosticsCallback):
         if self._pre_hook is not None:
             self._pre_hook.remove()
             self._pre_hook = None
+
+
+STATE_STD_ROLLOUT_KEYS = (*DISTRIBUTION_STAT_KEYS, "probe_std_min", "probe_std_max", "probe_std_ratio")
+STATE_STD_DIAG_FIELDS = (*SQUASHED_DIAG_FIELDS, *STATE_STD_ROLLOUT_KEYS)
+
+
+class StateDependentPPODiagnosticsCallback(SquashedPPODiagnosticsCallback):
+    """``SquashedPPODiagnosticsCallback`` for ``StateDependentStdSquashedGaussianPPOPolicy`` (profile ``ppo_v4``).
+
+    Same columns as PPO v3 (``latent_sigma`` and ``policy_std`` = mean ``std(s)`` over the rollout states; SB3 logs
+    no ``train/std`` for this policy, so that column is nan), plus, for the policy that collected each rollout:
+
+    - ``DISTRIBUTION_STAT_KEYS`` over the rollout states (``policy_diagnostics.distribution_stats``): mean / median /
+      p10 / p90 of ``mu(s)``, ``log_std(s)``, ``std(s)`` and of the executed actions ``tanh(z)``, min / max of
+      ``log_std``, ``action_sat095_frac`` (|a| > 0.95), ``log_std_clamped_frac`` (raw head output outside the
+      bounds) and non-finite counts
+    - ``probe_std_min`` / ``probe_std_max`` / ``probe_std_ratio`` (max / min): ``std(s)`` on the fixed probe states
+      (``policy_diagnostics.probe_observations``), if given; every probe's std goes to ``probe_csv`` (one row per
+      rollout, one column per probe label)
+
+    Overhead: one extra actor forward pass on the rollout observations and one on the probes per rollout.
+    """
+
+    fields = STATE_STD_DIAG_FIELDS
+
+    def __init__(self, diag_csv, probe_obs=None, probe_labels=None, probe_csv=None):
+        super().__init__(diag_csv)
+        self.probe_obs = None if probe_obs is None else np.asarray(probe_obs, dtype=np.float32)
+        self.probe_labels = list(probe_labels) if probe_labels is not None else (
+            None if probe_obs is None else [f"probe{i}" for i in range(len(probe_obs))])
+        self.probe_csv = probe_csv
+
+    def _on_training_start(self):
+        super()._on_training_start()
+        if not isinstance(self.model.policy, StateDependentStdSquashedGaussianPPOPolicy):
+            raise TypeError("StateDependentPPODiagnosticsCallback needs a StateDependentStdSquashedGaussianPPOPolicy")
+        if self.probe_csv is not None and self.probe_obs is not None:
+            with open(self.probe_csv, "w", newline="") as f:
+                csv.writer(f).writerow(["rollout", "timesteps", *self.probe_labels])
+
+    def _std_parameters(self):
+        yield from self.model.policy.log_std_net.parameters()
+
+    def _latent_sigma(self, obs):
+        return float(squashed_policy_params(self.model.policy, obs)[3].mean())
+
+    def _rollout_stats(self, buffer, obs):
+        stats = super()._rollout_stats(buffer, obs)
+        policy = self.model.policy
+        mu, raw, log_std, _ = squashed_policy_params(policy, obs)
+        stats.update(distribution_stats(mu, raw, log_std, policy.unscale_action(buffer.actions),
+                                        policy_log_std_bounds(policy)))
+        stats.update(self._probe_stats())
+        return stats
+
+    def _probe_stats(self):
+        if self.probe_obs is None:
+            return {"probe_std_min": float("nan"), "probe_std_max": float("nan"), "probe_std_ratio": float("nan")}
+        std = squashed_policy_params(self.model.policy, self.probe_obs)[3].reshape(len(self.probe_obs), -1).mean(1)
+        if self.probe_csv is not None:
+            with open(self.probe_csv, "a", newline="") as f:
+                csv.writer(f).writerow([self.rollouts + 1, self.num_timesteps, *(f"{v:.6g}" for v in std)])
+        return {"probe_std_min": float(std.min()), "probe_std_max": float(std.max()),
+                "probe_std_ratio": float(std.max() / std.min())}

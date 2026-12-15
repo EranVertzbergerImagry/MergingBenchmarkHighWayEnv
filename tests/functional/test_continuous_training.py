@@ -176,6 +176,38 @@ def test_ppo_v3_short_training_run(tmp_path):
     assert isinstance(agent.model.policy, SquashedGaussianPPOPolicy)
 
 
+def test_ppo_v4_short_training_run(tmp_path):
+    """A 5k-step ppo_v4 run (state-dependent std, 4 subprocess envs): finite diagnostics incl. the per-state std
+    statistics and the probe-state CSV, reloadable checkpoint."""
+    from src.models.ppo_policies import StateDependentStdSquashedGaussianPPOPolicy
+    from src.train.sb3_callbacks import STATE_STD_DIAG_FIELDS
+    config = H.continuous_test_config("ppo_v4")
+    config["agent"]["n_envs"] = 4
+    config["train"].update(total_timesteps=5000, vec_env="subproc", eval_interval=5000, eval_episodes=2,
+                           checkpoint_interval=5000, demo_on_end=False)
+    run_dir = train_continuous(config, tmp_path / "ppo_v4")
+    rows = _rows(run_dir / "ppo_diagnostics.csv")
+    rollout = config["agent"]["n_envs"] * config["agent"]["hyperparameters"]["n_steps"]
+    assert tuple(rows[0]) == STATE_STD_DIAG_FIELDS and len(rows) == -(-5000 // rollout)
+    for r in rows:
+        assert 0 < float(r["epochs_completed"]) <= 5
+        for key in ("approx_kl", "clip_fraction", "explained_variance", "value_loss", "policy_gradient_loss",
+                    "entropy_estimate", "actor_grad_norm", "post_update_ratio_max_dev", "std_mean", "std_p10",
+                    "std_p90", "log_std_median", "mu_median", "action_median", "probe_std_min", "probe_std_ratio"):
+            assert np.isfinite(float(r[key])), key
+        assert 0 <= float(r["action_sat095_frac"]) <= 1 and 0 <= float(r["log_std_clamped_frac"]) <= 1
+        for key in ("nonfinite_old_log_prob", "nonfinite_log_prob", "nonfinite_ratio", "nonfinite_grad_steps",
+                    "nonfinite_mu", "nonfinite_log_std", "nonfinite_action"):
+            assert int(r[key]) == 0, key
+    assert float(rows[0]["latent_sigma"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
+    assert float(rows[0]["probe_std_ratio"]) == pytest.approx(1.0, abs=1e-4)  # zero-initialized head
+    probe = _rows(run_dir / "state_probe_std.csv")
+    assert len(probe) == len(rows) and len(probe[0]) == 2 + 28
+    assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v4"
+    agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
+    assert isinstance(agent.model.policy, StateDependentStdSquashedGaussianPPOPolicy)
+
+
 def test_infer_algo_needs_a_run_config(tmp_path):
     (tmp_path / "x.zip").write_bytes(b"")
     with pytest.raises(ValueError):

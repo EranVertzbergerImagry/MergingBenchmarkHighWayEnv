@@ -6,6 +6,9 @@
 ``SquashedGaussianPPOPolicy`` (profile ``ppo_v3``, experiment 2): a correctly squashed Gaussian. The latent
 ``z ~ N(mu, sigma)`` has an unbounded mean ``mu = action_net(latent)``; the executed action is ``a = tanh(z)``, and
 log probabilities are those of ``a`` (change of variables, tanh Jacobian included).
+
+``StateDependentStdSquashedGaussianPPOPolicy`` (profile ``ppo_v4``): PPO v3 with a state-dependent standard deviation
+``sigma(s) = exp(clamp(log_std_net(latent), low, high))`` instead of SB3's state-independent ``log_std`` parameter.
 """
 import math
 
@@ -14,7 +17,7 @@ import torch
 import torch.nn.functional as F
 from gymnasium import spaces
 from stable_baselines3.common.distributions import DiagGaussianDistribution, sum_independent_dims
-from stable_baselines3.common.policies import ActorCriticPolicy
+from stable_baselines3.common.policies import ActorCriticPolicy, BasePolicy
 
 LOG2 = math.log(2.0)
 
@@ -130,3 +133,71 @@ class SquashedGaussianPPOPolicy(ActorCriticPolicy):
         if not self._unit_box:
             raise NotImplementedError("executed_action is only defined for the [-1, 1] action space")
         return torch.tanh(latent)
+
+
+class StateDependentStdSquashedGaussianPPOPolicy(SquashedGaussianPPOPolicy):
+    """``SquashedGaussianPPOPolicy`` (PPO v3) with a state-dependent standard deviation (profile ``ppo_v4``)::
+
+        mu(s)      = action_net(latent_pi(s))                            (unchanged: same layer, same init as v3)
+        log_std(s) = clamp(log_std_net(latent_pi(s)), *log_std_bounds)   (new linear head, one output per action dim)
+        z ~ N(mu(s), exp(log_std(s))),  a = tanh(z)
+
+    Everything else is inherited from PPO v3: ``TanhLatentGaussianDistribution`` (latent ``z`` stored in the rollout
+    buffer, change-of-variables log probability with the stable tanh Jacobian), the squash in ``unscale_action``,
+    deterministic action ``tanh(mu(s))``. Every SB3 path that builds the action distribution (``forward``,
+    ``evaluate_actions``, ``get_distribution`` and through it ``_predict`` / ``predict``) goes through
+    ``_get_action_dist_from_latent``, overridden here, so they all use the same state-dependent distribution.
+
+    SB3's state-independent ``log_std`` parameter is deleted after ``ActorCriticPolicy._build`` (the policy has no
+    ``log_std`` attribute): it is not in the optimizer, the state dict or any execution path. So SB3 logs no
+    ``train/std``; ``StateDependentPPODiagnosticsCallback`` reports the state-dependent std instead.
+
+    ``log_std_net`` starts with zero weights and bias ``log_std_init`` (-1.0 in ppo_v4, as ppo_v3's ``log_std``), so
+    at initialization ``log_std(s) = log_std_init`` for every state. It is created without drawing random numbers:
+    built with the same seed, a v4 policy has the same encoder / MLP / ``action_net`` / ``value_net`` weights as a v3
+    policy and the training run continues on the same random stream, i.e. v3 and v4 start from the same policy.
+
+    ``torch.clamp`` has zero gradient outside the bounds (as in SB3's SAC actor); the bounds only guard against
+    numerical pathologies and should rarely be active (the diagnostics report how often).
+    """
+
+    def __init__(self, observation_space, action_space, *args, log_std_bounds=(-5.0, 2.0), **kwargs):
+        low, high = (float(b) for b in log_std_bounds)
+        if not low < high:
+            raise ValueError(f"log_std_bounds must be (low, high) with low < high, got {log_std_bounds}")
+        self.log_std_bounds = (low, high)  # needed by _build, which ActorCriticPolicy.__init__ calls
+        super().__init__(observation_space, action_space, *args, **kwargs)
+
+    def _build(self, lr_schedule):
+        super()._build(lr_schedule)  # encoders, MLPs, action_net, value_net, ortho init: exactly as PPO v3
+        # the state-independent parameter: must not be used or optimized. Deleted, not set to None: PPO.train logs
+        # train/std only ``if hasattr(self.policy, "log_std")`` (the diagnostics report the state-dependent std)
+        del self.log_std
+        latent_dim_pi = self.mlp_extractor.latent_dim_pi
+        # skip_init: no random numbers drawn (the weights are set right below), keeps the RNG stream of PPO v3
+        self.log_std_net = torch.nn.utils.skip_init(torch.nn.Linear, latent_dim_pi, self.action_dist.action_dim)
+        with torch.no_grad():
+            self.log_std_net.weight.zero_()
+            self.log_std_net.bias.fill_(self.log_std_init)
+        # the optimizer of ActorCriticPolicy._build holds the removed log_std and lacks log_std_net
+        self.optimizer = self.optimizer_class(self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs)
+
+    def _get_constructor_parameters(self):
+        data = super()._get_constructor_parameters()
+        data["log_std_bounds"] = self.log_std_bounds
+        return data
+
+    def latent_log_std(self, latent_pi):
+        """Clamped ``log_std(s)`` from the actor latent, shape (batch, action_dim)."""
+        return torch.clamp(self.log_std_net(latent_pi), *self.log_std_bounds)
+
+    def _get_action_dist_from_latent(self, latent_pi):
+        return self.action_dist.proba_distribution(self.action_net(latent_pi), self.latent_log_std(latent_pi))
+
+    @torch.no_grad()
+    def distribution_params(self, obs):
+        """``(mu, unclamped log_std, clamped log_std)`` of the actor for a batch of observations (diagnostics)."""
+        features = BasePolicy.extract_features(self, obs, self.pi_features_extractor)  # actor encoder only
+        latent_pi = self.mlp_extractor.forward_actor(features)
+        raw = self.log_std_net(latent_pi)
+        return self.action_net(latent_pi), raw, torch.clamp(raw, *self.log_std_bounds)

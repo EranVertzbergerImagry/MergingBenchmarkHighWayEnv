@@ -13,7 +13,7 @@ The defaults live in four JSON files:
 | `src/models/model_conf.json` | `agent.model.*` | network architecture |
 | `src/train/train.json` | `description`, `notes`, `agent.*`, `train.*` | DQN hyper-parameters, exploration, device, episodes, seed |
 | `src/evaluate/evaluate.json` | `evaluate.*` | `episodes`, `seed_base`, `demo_episodes` |
-| `src/train/algos/<profile>.json` | see below | continuous-action profiles: `sac`, `td3`, `ppo`, `ppo_v2`, `ppo_v3` |
+| `src/train/algos/<profile>.json` | see below | continuous-action profiles: `sac`, `td3`, `ppo`, `ppo_v2`, `ppo_v3`, `ppo_v4` |
 
 **Algorithm profiles (continuous target-speed agents).** `--algo <profile>` loads `src/train/algos/<profile>.json`,
 which *replaces* `env.action` (with the continuous target-speed action), `agent.*` (SB3 algorithm, `device`, `n_envs`,
@@ -27,7 +27,7 @@ The profile name and the algorithm are separate: the SB3 algorithm is the profil
 
 | Key | Meaning |
 |---|---|
-| `agent.policy_class` | `MlpPolicy` (default), `BoundedMeanPolicy` (PPO only: Gaussian mean `tanh`-bounded to [−1, 1]) or `SquashedGaussianPPOPolicy` (PPO only: `u = tanh(z)`, `z ~ N(μ, σ)` with an unbounded μ, exact squashed log-probabilities); both in `src/models/ppo_policies.py` |
+| `agent.policy_class` | `MlpPolicy` (default), `BoundedMeanPolicy` (PPO only: Gaussian mean `tanh`-bounded to [−1, 1]) `SquashedGaussianPPOPolicy` (PPO only: `u = tanh(z)`, `z ~ N(μ, σ)` with an unbounded μ, exact squashed log-probabilities) or `StateDependentStdSquashedGaussianPPOPolicy` (PPO only: the same with `σ(s) = exp(clamp(log_std_net(latent), low, high))`, bounds from `agent.policy.log_std_bounds`); all in `src/models/ppo_policies.py` |
 | `agent.learning_rate_schedule` | `{"type": "linear", "initial": a, "final": b}`: the learning rate goes linearly from `a` to `b` over the run; replaces `hyperparameters.learning_rate` (which `ppo_v2` doesn't have) |
 
 `ppo_v2` vs `ppo`: `BoundedMeanPolicy`, `log_std_init` −1 (std ≈ 0.37), constant learning rate 1e-4 (schedule
@@ -38,6 +38,12 @@ equal. These are the settings of the 1M-step run `runs/matrix/2026-12-07_12-54-4
 differs (a test pins this). Inside SB3 its action is the latent `z`: the rollout buffer stores `z` and
 `log π(tanh z)` (tanh Jacobian included), the env and `predict` get `tanh(z)` (deterministic: `tanh(μ)`), and nothing
 is clipped. `train/entropy_loss` is minus a one-sample estimate of the squashed-action entropy.
+
+`ppo_v4` (experiment 3, `PPO_V4_STATE_DEPENDENT_STD.md`) is `ppo_v3` with `StateDependentStdSquashedGaussianPPOPolicy`
+and the new policy kwarg `log_std_bounds` `[-5, 2]`; nothing else differs (a test pins this). The std comes from a
+second linear head on the actor latent (zero weights, bias `log_std_init` = −1, so it starts at σ ≈ 0.37 for every
+state, like `ppo_v3`); with the same seed a v4 run starts from exactly the v3 policy. SB3 logs no `train/std` for it
+(that column is `nan`); see the extra `ppo_diagnostics.csv` columns below.
 
 **Experiment label: `description` and `notes`, set only in `src/train/train.json`.** They apply to every run, DQN and
 every profile; a profile that contains either key is an error. Change them per run with `--set description=...` /
@@ -92,7 +98,7 @@ under `runs/training/<timestamp>_<description>/`.
 Run folder: `config.json`, `episodes.csv`, `training_progress.html` (auto-refreshes), `checkpoint-*.tar`, TensorBoard
 `events.*` (`tensorboard --logdir runs/training`), `evaluation/`, `videos/`.
 
-### Train a continuous agent: `python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2|ppo_v3`
+### Train a continuous agent: `python -m src.train.train_continuous --algo sac|td3|ppo|ppo_v2|ppo_v3|ppo_v4`
 
 SAC / TD3 / PPO (Stable-Baselines3) on the same ego-attention encoder. The action `u ∈ [−1, 1]` sets the ego's target
 speed `(u + 1) · 4.5` m/s (−1 → 0, 0 → 4.5, +1 → 9), tracked by the same controller as the DQN's ego. Afterwards
@@ -100,7 +106,7 @@ speed `(u + 1) · 4.5` m/s (−1 → 0, 0 → 4.5, +1 → 9), tracked by the sam
 
 | Option | Meaning |
 |---|---|
-| `--algo A` | required: a profile, `sac`, `td3`, `ppo`, `ppo_v2` or `ppo_v3` |
+| `--algo A` | required: a profile, `sac`, `td3`, `ppo`, `ppo_v2`, `ppo_v3` or `ppo_v4` |
 | `--steps N` | environment steps (default `train.total_timesteps` = 300 000) |
 | `--seed S` | seed for `random`, `numpy`, `torch`, SB3 and the envs (env *i* gets `S + i`) (default 0) |
 | `--n-envs N` | parallel envs (profile: 1 for SAC/TD3, 16 subprocess envs for PPO) |
@@ -123,7 +129,7 @@ Run folder: `config.json`, `manifest.json` (git commit + dirty flag, package ver
 `evaluation/`, `videos/` (demo episodes on seeds `evaluate.seed_base + i`; skip with `--no-demo`). The debug trace
 doesn't support continuous agents yet.
 
-PPO runs (`agent.algo` = `ppo`, so `ppo`, `ppo_v2`, `ppo_v3`) also write `ppo_diagnostics.csv`, one row per rollout, and the
+PPO runs (`agent.algo` = `ppo`, so `ppo`, `ppo_v2`, `ppo_v3`, `ppo_v4`) also write `ppo_diagnostics.csv`, one row per rollout, and the
 same values to TensorBoard as `diag/*`:
 
 | Column | Meaning |
@@ -151,6 +157,21 @@ For `ppo_v3` the columns above are computed on the executed action `tanh(z)` (`m
 | `post_update_ratio_max_dev` | max \|ratio − 1\| of the updated policy on the whole rollout |
 
 There is no inverse-tanh clamp counter: the latent is stored, so `atanh` is never taken.
+
+`ppo_v4` has all `ppo_v3` columns (`latent_sigma` and `policy_std` = mean σ(s) over the rollout's states; `std` is
+`nan`) plus, for the policy that collected the rollout:
+
+| Column | Meaning |
+|---|---|
+| `mu_*`, `log_std_*`, `std_*`, `action_*` (`mean`, `median`, `p10`, `p90`) | per-observation latent mean μ(s), clamped log σ(s), σ(s) and executed action tanh(z) over the rollout's states |
+| `log_std_min`, `log_std_max` | range of log σ(s) over the rollout's states |
+| `action_sat095_frac` | share of executed actions with \|a\| > 0.95 |
+| `log_std_clamped_frac` | share of states whose raw log-std head output is outside `log_std_bounds` (the clamp is active, zero gradient) |
+| `nonfinite_mu`, `nonfinite_log_std`, `nonfinite_action` | non-finite counts (should be 0) |
+| `probe_std_min`, `probe_std_max`, `probe_std_ratio` | σ(s) on 28 fixed probe states (seeds 0–3; constant u = 0 at steps 0/3/6/9, u = +1 at steps 2/4, u = −1 at step 5): min, max, max/min |
+
+`state_probe_std.csv` holds σ(s) of every probe state (one column per probe label) for every rollout. The probe
+episodes are generated once at the start of training, with the global RNG states restored afterwards.
 
 In TensorBoard, SB3 logs `train/*` (and `diag/epochs_completed`) one rollout later than the rollout they belong to.
 
@@ -229,6 +250,20 @@ reference-speed histogram, % of decisions at the DQN's three levels, reference c
 Computes the behaviour metrics of every run's final checkpoint (cached in `<run>/behaviour/`) and writes
 `results.json` and the figures `learning_curves.png`, `final_outcomes.png`, `ref_speed_hist.png`,
 `speed_traces.png`.
+
+### Architecture audit: `python -m src.debug.architecture_audit`
+
+Builds `ppo_v3`, `ppo_v4` and `sac` (or `--algos ...`) from their profiles on CPU, exactly as training does, and
+prints the model / policy / distribution classes, every encoder object (`id()`, roles), actor and critic parameter
+counts by component, and the unique online trainable total (de-duplicated by tensor identity, checked against the
+optimizers). For SAC the twin Q heads, the target critic (not optimized) and `log_ent_coef` are listed separately.
+`--json FILE` also writes the results. Nothing is trained or saved.
+
+### State-dependent std probe: `python -m src.debug.std_probe --algo ppo_v4 --checkpoint CKPT.zip`
+
+μ(s), σ(s) and tanh(μ) of a `ppo_v3` / `ppo_v4` checkpoint on the 28 fixed probe states (the ones the `ppo_v4`
+training callback tracks), then mean / median / p10 / p90 of μ, log σ, σ and the action over every observation of
+`--episodes N` (default 10) deterministic episodes on seeds `--seed-base + i` (default 10 000). Read-only.
 
 ### Debug trace: `python -m src.debug.trace --seed S`
 

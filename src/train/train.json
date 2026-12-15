@@ -1,6 +1,6 @@
 {
-  "description": "exp2_ppo_v3",
-  "notes": "changed batch_size from 1024 to 512 and repeated 2M to 3 M",
+  "description": "ppo_v4 first try",
+  "notes": "PPO v4 continue training for another 1M samples",
   "episodes": 10000,
   "seed": 0,
   "plot_interval": 50, 
