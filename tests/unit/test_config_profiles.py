@@ -12,7 +12,7 @@ def test_default_and_dqn_are_unchanged():
 
 
 def test_available_algos():
-    assert set(available_algos()) >= {"dqn", "sac", "td3", "ppo"}
+    assert set(available_algos()) >= {"dqn", "sac", "td3", "ppo_v3", "ppo_v4"}
 
 
 def test_unknown_algo_raises():
@@ -24,7 +24,7 @@ def test_unknown_algo_raises():
 def test_profile_replaces_action_and_agent(algo):
     cfg = load_config(algo=algo)
     assert cfg["env"]["action"] == {"type": "ContinuousSpeedAction", "target_speed_range": [0, 9], "clip": True}
-    assert cfg["agent"]["algo"] == algo
+    assert cfg["agent"]["algo"] == algo.split("_")[0]  # ppo_v3 is a PPO profile
     assert "exploration" not in cfg["agent"]  # nothing of the DQN agent is merged in
     assert cfg["agent"]["model"] == load_config()["agent"]["model"]
     assert cfg["agent"]["hyperparameters"]["gamma"] == 0.95  # same discount as the DQN

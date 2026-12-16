@@ -111,7 +111,7 @@ def random_observations(n, seed=0):
 
 
 # --- continuous-action (Step 1) helpers ----------------------------------------------------------------------
-CONTINUOUS_ALGOS = ("sac", "td3", "ppo")
+CONTINUOUS_ALGOS = ("sac", "td3", "ppo_v3")
 EQUIVALENCE_SEEDS = range(20)
 TINY_STEPS = 128
 

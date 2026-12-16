@@ -6,9 +6,9 @@
                                 config["agent"] (DQN hyper-parameters), config["train"]
     evaluate/evaluate.json   -> config["evaluate"]
 
-Algorithm profiles (``train/algos/<profile>.json``, e.g. ``sac``, ``td3``, ``ppo``, ``ppo_v2``) switch to a
+Algorithm profiles (``train/algos/<profile>.json``, e.g. ``sac``, ``td3``, ``ppo_v3``, ``ppo_v4``) switch to a
 continuous-action agent. The profile name selects the file; the SB3 algorithm is the profile's ``agent.algo`` (so
-``ppo_v2`` is a second PPO profile). A profile *replaces* ``config["env"]["action"]`` (with its ``env_action``),
+``ppo_v3`` and ``ppo_v4`` are PPO profiles). A profile *replaces* ``config["env"]["action"]`` (with its ``env_action``),
 ``config["agent"]`` (keeping ``agent["model"]`` from ``model_conf.json``) and ``config["train"]`` (training-run
 settings: steps, seed, evaluation during training), and sets ``config["profile"]`` (its name, so a run's
 ``config.json`` records which profile it came from). Everything else, in particular the rest of the env, stays as in

@@ -2,8 +2,8 @@
 
     python -m src.train.train_continuous --algo sac                       # profile defaults (300k steps, seed 0)
     python -m src.train.train_continuous --algo td3 --seed 3 --steps 500000
-    python -m src.train.train_continuous --algo ppo --n-envs 8 --set agent.hyperparameters.ent_coef=0.01
-    python -m src.train.train_continuous --algo ppo_v2 --seed 1          # a second PPO profile (agent.algo "ppo")
+    python -m src.train.train_continuous --algo ppo_v3 --n-envs 8 --set agent.hyperparameters.ent_coef=0.01
+    python -m src.train.train_continuous --algo ppo_v4 --seed 1          # another PPO profile (agent.algo "ppo")
     python -m src.train.train_continuous --algo ppo_v3 --seed 1          # tanh-squashed Gaussian PPO (experiment 2)
     python -m src.train.train_continuous --algo ppo_v4 --seed 1          # ppo_v3 + state-dependent std (experiment 3)
     python -m src.train.train_continuous --algo sac --init-from runs/training/<run>/checkpoint-final.zip
@@ -84,7 +84,7 @@ def ppo_diagnostics_callback(policy, env_cfg, run_dir):
 
 
 def run_name(config, seed=None):
-    """``<profile>_<description>_seed-<NN>``, e.g. ``ppo_v2_Improving_PPO_seed-03`` (description from train.json)."""
+    """``<profile>_<description>_seed-<NN>``, e.g. ``ppo_v4_Improving_PPO_seed-03`` (description from train.json)."""
     seed = config["train"]["seed"] if seed is None else seed
     return f"{config['profile']}_{slug(config['description'])}_seed-{seed:02d}"
 
@@ -164,7 +164,7 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
 def build_parser():
     parser = argparse.ArgumentParser(description="Train a continuous target-speed agent (SAC / TD3 / PPO)")
     parser.add_argument("--algo", required=True, choices=continuous_profiles(),
-                        help="algorithm profile (train/algos/<profile>.json), e.g. sac, td3, ppo, ppo_v2")
+                        help="algorithm profile (train/algos/<profile>.json), e.g. sac, td3, ppo_v3, ppo_v4")
     parser.add_argument("--config", help="JSON file with overrides of the resolved config")
     parser.add_argument("--set", action="append", default=[], metavar="KEY.PATH=VALUE",
                         help="override one config value, e.g. --set agent.hyperparameters.gamma=0.99 (repeatable)")

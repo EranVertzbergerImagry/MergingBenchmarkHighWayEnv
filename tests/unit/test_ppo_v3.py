@@ -15,7 +15,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 import helpers as H
 from src.common.config import continuous_profiles, load_config
 from src.models.models import load_policy
-from src.models.ppo_policies import (BoundedMeanPolicy, SquashedGaussianPPOPolicy, TanhLatentGaussianDistribution,
+from src.models.ppo_policies import (SquashedGaussianPPOPolicy, TanhLatentGaussianDistribution,
                                      tanh_log_det_jacobian)
 from src.models.sb3_agents import build_sb3_agent, policy_class
 from src.simulation.env_factory import make_env
@@ -51,24 +51,19 @@ def _shift_mean(policy, bias):
 
 
 # --- profile -------------------------------------------------------------------------------------------------
-def test_ppo_v3_profile_is_ppo_v2_with_the_squashed_policy():
-    v2, v3 = load_config(algo="ppo_v2"), load_config(algo="ppo_v3")
+def test_ppo_v3_profile():
+    v3 = load_config(algo="ppo_v3")
     assert "ppo_v3" in continuous_profiles()
     assert v3["profile"] == "ppo_v3" and v3["agent"]["algo"] == "ppo"
     assert v3["agent"]["policy_class"] == "SquashedGaussianPPOPolicy"
-    v3_as_v2 = copy.deepcopy(v3)
-    v3_as_v2["profile"], v3_as_v2["agent"]["policy_class"] = "ppo_v2", "BoundedMeanPolicy"
-    assert v3_as_v2 == v2
-
-
-def test_ppo_v3_has_the_settings_of_the_1m_step_ppo_v2_run():
-    agent = load_config(algo="ppo_v3")["agent"]
-    hp = agent["hyperparameters"]
+    agent, hp = v3["agent"], v3["agent"]["hyperparameters"]
     assert agent["learning_rate_schedule"] == {"type": "linear", "initial": 1e-4, "final": 1e-4}  # constant
-    assert (hp["clip_range"], hp["target_kl"], hp["ent_coef"]) == (0.05, 0.0005, 0.0)
-    assert (agent["n_envs"], hp["n_steps"], hp["batch_size"], hp["n_epochs"]) == (16, 256, 512, 5)
+    assert (hp["clip_range"], hp["target_kl"], hp["ent_coef"]) == (0.05, 0.005, 0.0)
+    assert (agent["n_envs"], hp["n_steps"], hp["batch_size"], hp["n_epochs"]) == (16, 512, 512, 5)
     assert (hp["gamma"], hp["gae_lambda"], hp["vf_coef"], hp["max_grad_norm"]) == (0.95, 0.95, 0.5, 0.5)
     assert agent["policy"] == {"net_arch": [64, 64], "share_features_extractor": False, "log_std_init": -1.0}
+    assert "learning_rate" not in hp  # the schedule sets it
+    assert v3["train"]["total_timesteps"] == 1_000_000
 
 
 @pytest.mark.parametrize("algo", ["sac", "td3"])
@@ -89,7 +84,7 @@ def test_squashed_policy_rejects_sde(v3):
 def test_policy_structure_and_initial_std(v3):
     config, env = v3
     policy = build_sb3_agent(config["agent"], env, seed=0).model.policy
-    assert isinstance(policy, SquashedGaussianPPOPolicy) and not isinstance(policy, BoundedMeanPolicy)
+    assert isinstance(policy, SquashedGaussianPPOPolicy)
     assert type(policy.action_dist) is TanhLatentGaussianDistribution
     assert policy.squash_output
     assert torch.exp(policy.log_std).item() == pytest.approx(math.exp(-1.0), abs=1e-6)
@@ -274,7 +269,7 @@ def test_save_load_and_resume(v3, tmp_path):
     agent.model.learn(64)
     agent.eval()
     path = agent.save(tmp_path / "agent.zip")
-    loaded = load_policy(H.continuous_test_config("ppo")["agent"], path, env=None)
+    loaded = load_policy(H.continuous_test_config("ppo_v3")["agent"], path, env=None)
     policy, loaded_policy = agent.model.policy, loaded.model.policy
     assert isinstance(loaded_policy, SquashedGaussianPPOPolicy) and loaded_policy.squash_output
     assert type(loaded_policy.action_dist) is TanhLatentGaussianDistribution

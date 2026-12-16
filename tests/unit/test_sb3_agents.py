@@ -38,7 +38,7 @@ def test_uses_separate_ego_attention_encoders(setup):
     actor, critics = actor_extractor(agent.model), critic_extractors(agent.model)
     assert isinstance(actor, EgoAttentionExtractor)
     assert all(isinstance(c, EgoAttentionExtractor) and c is not actor for c in critics)
-    assert agent.algo == algo
+    assert agent.algo == algo.split("_")[0]
 
 
 def test_profile_hyperparameters_are_applied(setup):

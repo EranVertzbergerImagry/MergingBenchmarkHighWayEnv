@@ -21,7 +21,7 @@ from src.models.ppo_policies import (SquashedGaussianPPOPolicy, StateDependentSt
                                      TanhLatentGaussianDistribution, tanh_log_det_jacobian)
 from src.models.sb3_agents import build_sb3_agent, load_sb3_agent, policy_class
 from src.simulation.env_factory import make_env
-from src.train.sb3_callbacks import (SQUASHED_DIAG_FIELDS, STATE_STD_DIAG_FIELDS, PPODiagnosticsCallback,
+from src.train.sb3_callbacks import (SQUASHED_DIAG_FIELDS, STATE_STD_DIAG_FIELDS,
                                      SquashedPPODiagnosticsCallback, StateDependentPPODiagnosticsCallback)
 
 POLICY = StateDependentStdSquashedGaussianPPOPolicy
@@ -335,7 +335,7 @@ def test_brief_learning_save_reload(v4, tmp_path):
     assert policy.log_std_net.weight.abs().sum() > 0  # the head was trained
     agent.eval()
     path = agent.save(tmp_path / "agent.zip")
-    loaded = load_policy(H.continuous_test_config("ppo")["agent"], path, env=None)
+    loaded = load_policy(H.continuous_test_config("ppo_v3")["agent"], path, env=None)
     lp = loaded.model.policy
     assert type(lp) is POLICY and lp.log_std_bounds == (-4.0, 1.5) and lp.squash_output and not hasattr(lp, "log_std")
     assert set(lp.state_dict()) == set(policy.state_dict())
@@ -407,8 +407,6 @@ def test_diagnostics_callback_choice(v4, tmp_path):
     assert torch.equal(rng_before[1], rng_after[1])
     v3 = H.tiny_training_config("ppo_v3")
     assert type(ppo_diagnostics_callback(_policy(v3, env), v3["env"], tmp_path)) is SquashedPPODiagnosticsCallback
-    v2 = H.tiny_training_config("ppo_v2")
-    assert type(ppo_diagnostics_callback(_policy(v2, env), v2["env"], tmp_path)) is PPODiagnosticsCallback
 
 
 def test_state_dependent_diagnostics_callback_on_a_synthetic_buffer(v4, tmp_path):

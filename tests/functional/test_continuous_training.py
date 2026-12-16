@@ -54,12 +54,12 @@ def test_artifacts(runs):
     assert [int(r["timesteps"]) for r in curve] == [H.TINY_STEPS // 2, H.TINY_STEPS]
     assert all(int(r["episodes"]) == 3 for r in curve)
     saved = json.loads((run_dir / "config.json").read_text())
-    assert saved["agent"]["algo"] == algo and saved["env"]["action"]["type"] == "ContinuousSpeedAction"
+    assert saved["agent"]["algo"] == algo.split("_")[0] and saved["env"]["action"]["type"] == "ContinuousSpeedAction"
     manifest = json.loads((run_dir / "manifest.json").read_text())
     assert manifest["finished"] is True and manifest["timesteps"] >= H.TINY_STEPS
     assert manifest["profile"] == algo
-    assert (run_dir / "ppo_diagnostics.csv").is_file() == (algo == "ppo")
-    assert manifest["algo"] == algo and manifest["seed"] == config["train"]["seed"]
+    assert (run_dir / "ppo_diagnostics.csv").is_file() == algo.startswith("ppo")
+    assert manifest["algo"] == algo.split("_")[0] and manifest["seed"] == config["train"]["seed"]
     assert manifest["packages"]["stable-baselines3"] and "commit" in manifest["git"]
 
 
@@ -105,7 +105,7 @@ def test_evaluate_cli_infers_the_algorithm(runs, tmp_path):
                        "--seed-base", "10000", "--set", "agent.device=cpu", "--out", str(tmp_path / "ev")])
     summary = json.loads((tmp_path / "ev" / "summary.json").read_text())
     assert summary["episodes"] == 4
-    assert json.loads((tmp_path / "ev" / "config.json").read_text())["agent"]["algo"] == algo
+    assert json.loads((tmp_path / "ev" / "config.json").read_text())["agent"]["algo"] == algo.split("_")[0]
 
 
 def test_continuous_and_dqn_evaluations_have_the_same_format(runs, ref_checkpoint, tmp_path):
@@ -119,41 +119,12 @@ def test_continuous_and_dqn_evaluations_have_the_same_format(runs, ref_checkpoin
         [r["seed"] for r in _rows(tmp_path / "d" / "episodes.csv")]
 
 
-def test_ppo_v2_short_training_run(tmp_path):
-    """A 5k-step ppo_v2 run (profile hyper-parameters, 4 subprocess envs): diagnostics CSV, checkpoint that reloads."""
-    from src.models.ppo_policies import BoundedMeanPolicy
-    from src.train.sb3_callbacks import DIAG_FIELDS
-    config = H.continuous_test_config("ppo_v2")
-    config["notes"] = "functional test: bounded mean"
-    config["agent"]["n_envs"] = 4
-    config["train"].update(total_timesteps=5000, vec_env="subproc", eval_interval=5000, eval_episodes=2,
-                           checkpoint_interval=5000, demo_on_end=False)
-    run_dir = train_continuous(config, tmp_path / "ppo_v2")
-    rows = _rows(run_dir / "ppo_diagnostics.csv")
-    rollout = config["agent"]["n_envs"] * config["agent"]["hyperparameters"]["n_steps"]
-    assert tuple(rows[0]) == DIAG_FIELDS and len(rows) == -(-5000 // rollout)
-    assert [int(r["timesteps"]) for r in rows] == [rollout * (i + 1) for i in range(len(rows))]
-    for r in rows:
-        assert 0 <= float(r["sat_high_frac"]) <= float(r["saturation_frac"]) <= 1
-        assert -1 <= float(r["mean_action_mean"]) <= 1
-        assert 0 < float(r["epochs_completed"]) <= 5
-        for key in ("approx_kl", "clip_fraction", "explained_variance", "std", "learning_rate"):
-            assert np.isfinite(float(r[key])), key
-    assert float(rows[0]["policy_std"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
-    assert float(rows[0]["learning_rate"]) == pytest.approx(1e-4)  # constant (schedule 1e-4 -> 1e-4)
-    assert json.loads((run_dir / "config.json").read_text())["profile"] == "ppo_v2"
-    assert json.loads((run_dir / "config.json").read_text())["notes"] == "functional test: bounded mean"
-    assert json.loads((run_dir / "manifest.json").read_text())["notes"] == "functional test: bounded mean"
-    assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v2"
-    agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
-    assert isinstance(agent.model.policy, BoundedMeanPolicy)
-
-
 def test_ppo_v3_short_training_run(tmp_path):
     """A 5k-step ppo_v3 run (tanh-squashed Gaussian, 4 subprocess envs): finite diagnostics, reloadable checkpoint."""
     from src.models.ppo_policies import SquashedGaussianPPOPolicy
     from src.train.sb3_callbacks import SQUASHED_DIAG_FIELDS
     config = H.continuous_test_config("ppo_v3")
+    config["notes"] = "functional test: squashed"
     config["agent"]["n_envs"] = 4
     config["train"].update(total_timesteps=5000, vec_env="subproc", eval_interval=5000, eval_episodes=2,
                            checkpoint_interval=5000, demo_on_end=False)
@@ -171,6 +142,7 @@ def test_ppo_v3_short_training_run(tmp_path):
             assert int(r[key]) == 0, key
     assert float(rows[0]["latent_sigma"]) == pytest.approx(np.exp(-1.0), abs=1e-4)
     assert float(rows[0]["learning_rate"]) == pytest.approx(1e-4)  # constant
+    assert json.loads((run_dir / "manifest.json").read_text())["notes"] == "functional test: squashed"
     assert infer_algo(run_dir / "checkpoint-final.zip") == "ppo_v3"
     agent = load_policy(config["agent"], run_dir / "checkpoint-final.zip", env=None)
     assert isinstance(agent.model.policy, SquashedGaussianPPOPolicy)
@@ -236,9 +208,9 @@ def test_parse_seeds():
 
 
 def test_plan_jobs_and_commands():
-    jobs = run_matrix.plan_jobs(["sac", "ppo"], [1, 2], sets=["description=speed_v1"])
+    jobs = run_matrix.plan_jobs(["sac", "ppo_v3"], [1, 2], sets=["description=speed_v1"])
     assert [j["name"] for j in jobs] == ["sac_speed_v1_seed-01", "sac_speed_v1_seed-02",
-                                         "ppo_speed_v1_seed-01", "ppo_speed_v1_seed-02"]
+                                         "ppo_v3_speed_v1_seed-01", "ppo_v3_speed_v1_seed-02"]
     cmd = run_matrix.job_command(jobs[0], "out", steps=1000, sets=["agent.device=cpu"], torch_threads=2)
     assert cmd[1:] == ["-m", "src.train.train_continuous", "--algo", "sac", "--seed", "1",
                        "--out", "out/sac_speed_v1_seed-01", "--steps", "1000", "--torch-threads", "2",

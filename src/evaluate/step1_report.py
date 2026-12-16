@@ -25,8 +25,8 @@ from src.models.models import load_policy  # noqa: E402
 from src.simulation.env_factory import make_env  # noqa: E402
 
 COLORS = {"dqn": "#2a78d6", "sac": "#eb6834", "td3": "#1baf7a", "ppo": "#eda100",  # validated categorical slots 1-4
-          "ppo_v2": "#8a5cd6"}
-LABELS = {"dqn": "DQN (reference)", "sac": "SAC", "td3": "TD3", "ppo": "PPO", "ppo_v2": "PPO v2 (bounded)"}
+          "ppo_v3": "#8a5cd6", "ppo_v4": "#c2447f"}
+LABELS = {"dqn": "DQN (reference)", "sac": "SAC", "td3": "TD3", "ppo": "PPO", "ppo_v3": "PPO v3", "ppo_v4": "PPO v4"}
 INK, MUTED, GRID = "#2b2b2a", "#6b6a64", "#e6e5e0"
 BEHAVIOUR_EPISODES = 300
 TRACE_SEEDS = (0, 1, 2, 3)
@@ -79,7 +79,7 @@ def collect(matrix_dir):
 
 
 def _algos(runs):
-    return [a for a in ("sac", "td3", "ppo", "ppo_v2") if any(r["algo"] == a for r in runs)]
+    return [a for a in ("sac", "td3", "ppo", "ppo_v3", "ppo_v4") if any(r["algo"] == a for r in runs)]
 
 
 def fig_learning_curves(runs, dqn_dev, out):

@@ -27,8 +27,7 @@ from src.evaluate.evaluate import run_evaluation
 from src.evaluate.report import summarize
 from src.models.policy_diagnostics import (DISTRIBUTION_STAT_KEYS, distribution_stats, policy_log_std_bounds,
                                            squashed_policy_params)
-from src.models.ppo_policies import (BoundedMeanPolicy, SquashedGaussianPPOPolicy,
-                                     StateDependentStdSquashedGaussianPPOPolicy)
+from src.models.ppo_policies import SquashedGaussianPPOPolicy, StateDependentStdSquashedGaussianPPOPolicy
 from src.models.sb3_agents import ContinuousAgent
 from src.train.episode_stats import STATS_FIELDS
 from src.visualize.plotting import generate_training_plot
@@ -195,7 +194,7 @@ def policy_mean_stats(policy, observations, chunk=4096):
     For ``SquashedGaussianPPOPolicy`` the mean statistics are those of the deterministic action ``tanh(mu)``.
     """
     pre = policy_latent_means(policy, observations, chunk)
-    means = torch.tanh(pre) if isinstance(policy, (BoundedMeanPolicy, SquashedGaussianPPOPolicy)) else pre
+    means = torch.tanh(pre) if isinstance(policy, SquashedGaussianPPOPolicy) else pre
     means = means.cpu().numpy().reshape(-1)
     return {"mean_action_mean": float(means.mean()), "mean_action_std": float(means.std()),
             "pre_tanh_abs_mean": float(pre.abs().mean()), "policy_std": policy_std_mean(policy, observations, chunk)}

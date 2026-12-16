@@ -1,16 +1,16 @@
 """Run the training matrix {algorithm profile} x {seed} as parallel ``train_continuous`` processes.
 
-    python -m src.train.run_matrix --algos sac td3 ppo --seeds 1-3 --steps 300000 --max-parallel 6
+    python -m src.train.run_matrix --algos sac td3 ppo_v3 --seeds 1-3 --steps 300000 --max-parallel 6
     python -m src.train.run_matrix --algos sac --seeds 1 2 5 --set agent.hyperparameters.learning_rate=1e-4
-    python -m src.train.run_matrix --algos ppo_v2 --seeds 1-3 --name exp1_ppo_v2
+    python -m src.train.run_matrix --algos ppo_v4 --seeds 1-3 --name ppo_v4_try
     python -m src.train.run_matrix --resume runs/matrix/<timestamp>_step1     # rerun only what didn't finish
-    python -m src.train.run_matrix --algos sac td3 ppo --seeds 1-5 --dry-run  # print the commands
+    python -m src.train.run_matrix --algos sac td3 ppo_v3 --seeds 1-5 --dry-run  # print the commands
 
 Layout of a matrix directory (default ``runs/matrix/<timestamp>_<description>/``, description from ``train.json``
 or ``--set description=...``; ``--name`` overrides it)::
 
     matrix.json                       the arguments and run names, so --resume can repeat them
-    <profile>_<description>_seed-<NN>/      one train_continuous run directory per job (e.g. ppo_v2_Improving_PPO_seed-01)
+    <profile>_<description>_seed-<NN>/      one train_continuous run directory per job (e.g. ppo_v4_Improving_PPO_seed-01)
     <profile>_<description>_seed-<NN>.log   its stdout / stderr
     matrix_summary.csv                one row per job: status, wall time, final evaluation
     matrix_summary.json               per-profile mean / std over seeds of the final evaluation
