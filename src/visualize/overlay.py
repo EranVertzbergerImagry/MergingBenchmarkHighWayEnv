@@ -111,7 +111,7 @@ class SpeedPanel:
         left, right, top, bottom = self.MARGIN
         plot_w, plot_h = width - left - right, height - top - bottom
         t_max = float(base.config["duration"])
-        low, high = base.action_type.target_speed_range
+        high = base.action_type.target_speed_range[1]
         v_max = max(high, max(self.speeds, default=0.0)) + 1.0
 
         def px(t, v):
@@ -127,9 +127,6 @@ class SpeedPanel:
             pygame.draw.line(surface, self.GRID, px(0, v), px(t_max, v))
             label = small.render(f"{v}", True, self.AXIS)
             surface.blit(label, label.get_rect(midright=(left - 6, px(0, v)[1])))
-        for v in (low, (low + high) / 2, high):  # the DQN's three discrete target speeds
-            pygame.draw.line(surface, self.GUIDE, px(0, v), px(t_max, v), 1)
-            surface.blit(small.render(f"DQN {v:g}", True, self.GUIDE), (px(t_max, v)[0] - 58, px(0, v)[1] - 15))
         pygame.draw.rect(surface, self.AXIS, (left, top, plot_w, plot_h), 1)
         surface.blit(small.render("time [s]", True, self.AXIS), (left + plot_w // 2 - 25, height - 22))
         ylabel = pygame.transform.rotate(small.render("speed [m/s]", True, self.AXIS), 90)

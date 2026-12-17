@@ -121,6 +121,10 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
     else:
         agent = load_sb3_agent(agent_cfg, init_from, env=env, tensorboard_log=str(run_dir / "tb"))
         agent.model.set_random_seed(seed)
+        buffer = Path(init_from).with_name(Path(init_from).name.replace("checkpoint-", "replay_buffer-").replace(".zip", ".pkl"))
+        if hasattr(agent.model, "replay_buffer") and buffer.exists():
+            agent.model.load_replay_buffer(buffer)  # full resume state: weights + optimizers + replay buffer
+            print(f"Replay buffer restored from {buffer} ({agent.model.replay_buffer.size()} transitions)")
         print(f"Warm start from {init_from}")
     agent.train()
 
@@ -150,6 +154,8 @@ def train_continuous(config, run_dir, init_from=None, verbose=0):
     agent.model.learn(total_timesteps=params["total_timesteps"], callback=callbacks, tb_log_name="run",
                       reset_num_timesteps=init_from is None, progress_bar=False)
     agent.save(run_dir / "checkpoint-final.zip")
+    if hasattr(agent.model, "replay_buffer"):  # off-policy (SAC / TD3): keep the buffer so a run can be continued
+        agent.model.save_replay_buffer(run_dir / "replay_buffer-final.pkl")
     env.close()
 
     wall_time = time.time() - start

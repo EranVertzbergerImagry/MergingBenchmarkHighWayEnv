@@ -127,6 +127,7 @@ class PeriodicEvalCallback(_Timed):
             self._next = next_multiple(self.num_timesteps, self.interval)
         with open(self.eval_csv, "w", newline="") as f:
             csv.writer(f).writerow(EVAL_FIELDS)
+        self.eval_csv.with_name("eval_episodes.csv").unlink(missing_ok=True)
 
     def _on_step(self):
         if self.interval and self.num_timesteps >= self._next:
@@ -134,10 +135,25 @@ class PeriodicEvalCallback(_Timed):
             self.evaluate()
         return True
 
+    def _write_episode_rows(self, rows):
+        """Per-episode evaluation rows (reward std, duration, speed, acceleration) -> ``eval_episodes.csv``."""
+        path = self.eval_csv.with_name("eval_episodes.csv")
+        fields = ("timesteps", "episode", "seed", "outcome", "reward", "steps", "duration_s", "mean_speed",
+                  "mean_abs_acc", "max_decel", "max_acc", "mean_abs_du_target")
+        new = not path.exists()
+        with open(path, "a", newline="") as f:
+            writer = csv.writer(f)
+            if new:
+                writer.writerow(fields)
+            for r in rows:
+                writer.writerow([self.num_timesteps if k == "timesteps" else _fmt(r[k]) for k in fields])
+
     def evaluate(self):
         agent = ContinuousAgent(self.model).eval()
         # eval() only puts the policy in eval mode; SB3 switches back to training mode itself in train()
-        summary = summarize(run_evaluation(self.env_cfg, agent, self.episodes, self.seed_base))
+        rows = run_evaluation(self.env_cfg, agent, self.episodes, self.seed_base, detail=True)
+        self._write_episode_rows(rows)
+        summary = summarize(rows)
         row = {"timesteps": self.num_timesteps, "wall_time_s": self.wall_time(), **summary}
         with open(self.eval_csv, "a", newline="") as f:
             csv.writer(f).writerow([_fmt(row[k]) for k in EVAL_FIELDS])

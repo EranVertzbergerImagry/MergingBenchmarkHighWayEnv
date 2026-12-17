@@ -13,6 +13,8 @@ Output: runs/evaluations/<timestamp>_<name>/ with episodes.csv, summary.json, co
 import argparse
 from pathlib import Path
 
+import numpy as np
+
 from src.common.config import available_algos, load_config, save_config
 from src.common.rollout import run_episode
 from src.common.run_dir import make_run_dir
@@ -23,8 +25,21 @@ from src.simulation.env_factory import make_env
 STATUS = {"arrived": "ARRIVED", "crashed": "CRASHED", "stall": "TIMEOUT"}
 
 
-def run_evaluation(env_cfg, agent, episodes, seed_base=0, verbose=False):
-    """Roll out ``episodes`` seeded episodes; ``agent=None`` means the uniform-random policy."""
+def _driving_stats(speeds, targets, dt):
+    """Per-episode physical metrics from the ego speed (and commanded target speed) at each decision step."""
+    v = np.asarray(speeds, dtype=float)
+    acc = np.diff(v) / dt if v.size > 1 else np.zeros(1)
+    t = np.asarray(targets, dtype=float)
+    return {"mean_speed": float(v.mean()), "mean_abs_acc": float(np.abs(acc).mean()),
+            "max_decel": float(-acc.min()), "max_acc": float(acc.max()),
+            "mean_abs_du_target": float(np.abs(np.diff(t)).mean()) if t.size > 1 else float("nan")}
+
+
+def run_evaluation(env_cfg, agent, episodes, seed_base=0, verbose=False, detail=False):
+    """Roll out ``episodes`` seeded episodes; ``agent=None`` means the uniform-random policy.
+
+    ``detail=True`` adds ``duration_s`` and driving statistics (speed, acceleration, target-speed changes) to each row.
+    """
     env = make_env(env_cfg)
     if agent is None:
         # Keep this space object: highway-env replaces env.action_space (unseeded) on every reset
@@ -36,7 +51,18 @@ def run_evaluation(env_cfg, agent, episodes, seed_base=0, verbose=False):
         policy = agent.act
     rows = []
     for i in range(episodes):
-        result = run_episode(env, policy, seed=seed_base + i)
+        speeds, targets = [], []
+
+        def record(step, obs, action, reward, info):
+            speeds.append(float(env.unwrapped.vehicle.speed))
+            target = getattr(env.unwrapped.action_type, "last_target_speed", None)
+            if target is not None:
+                targets.append(float(target))
+
+        result = run_episode(env, policy, seed=seed_base + i, on_step=record if detail else None)
+        if detail:
+            dt = 1.0 / env.unwrapped.config["policy_frequency"]
+            result.update(duration_s=result["steps"] * dt, **_driving_stats(speeds, targets, dt))
         rows.append({"episode": i + 1, **result})
         if verbose:
             print(f"  Episode {i + 1}: {STATUS[result['outcome']]} | {result['entry']}->{result['destination']} "
