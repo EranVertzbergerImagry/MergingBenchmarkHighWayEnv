@@ -1,6 +1,0 @@
-{
-  "description": "sac_5hz_gamma09898",
-  "notes": "Stage 3: 5 Hz, gamma = 0.95**(1/5) ~ 0.9898 (time-consistent with the 1 Hz baseline), trained from scratch, all else as Stage 1",
-  "env": {"policy_frequency": 5},
-  "agent": {"hyperparameters": {"gamma": 0.9898}}
-}

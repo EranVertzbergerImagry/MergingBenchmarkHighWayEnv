@@ -1,5 +1,0 @@
-{
-  "description": "sac_5hz_gamma095_300k",
-  "notes": "Stage 1 of the SAC optimization plan: policy_frequency 1 -> 5 Hz, gamma kept at 0.95, everything else as the 1 Hz sac profile",
-  "env": {"policy_frequency": 5}
-}
