@@ -14,9 +14,12 @@ ExperimentingWithHighwayEnv/
 │   │   ├── run_dir.py
 │   │   ├── outcomes.py
 │   │   ├── rollout.py
-│   │   └── manifest.py
+│   │   ├── manifest.py
+│   │   └── rewards/
+│   │       └── intersection_reward.py
 │   ├── simulation/
 │   │   ├── random_spawn_intersection.py
+│   │   ├── modular_reward_intersection.py
 │   │   ├── ego_centric_wrapper.py
 │   │   ├── continuous_action.py
 │   │   ├── env_factory.py
@@ -86,6 +89,7 @@ ExperimentingWithHighwayEnv/
 | Functionality | Location |
 |---|---|
 | `RandomSpawnIntersectionEnv`: ego entry arm 0–3 or random, random destination among the other three exits, IDM traffic; registers `intersection-random-spawn-v0` | `random_spawn_intersection.py` |
+| `ModularRewardIntersectionEnv`: subclass of the above whose per-vehicle reward comes from `common/rewards` (same values as the baseline, parity-tested); registers `intersection-random-spawn-modular-reward-v0`; adds `info["reward_terms"]` | `modular_reward_intersection.py` |
 | `EgoCentricWrapper`: rotates all observations into the ego heading frame, injects the ego's destination direction | `ego_centric_wrapper.py` |
 | `ContinuousSpeedAction`: action `u ∈ [−1, 1]` → target speed `lmap(u, [−1, 1], [0, 9])`; `ContinuousSpeedVehicle` (an `MDPVehicle`, so `RegulatedRoad` never auto-yields it) tracks it with the DQN's controller. Selected by `action.type = "ContinuousSpeedAction"` in `RandomSpawnIntersectionEnv.define_spaces()` | `continuous_action.py` |
 | `make_env(env_cfg, render_mode=None)`: the single env factory used everywhere; `seed_env(env, seed)` | `env_factory.py` |
@@ -155,6 +159,7 @@ ExperimentingWithHighwayEnv/
 | Timestamped, never-reused run directories under `runs/` | `run_dir.py` |
 | `episode_outcome(info)` → arrived / crashed / stall; `destination_of(env)`, `entry_of(env)` | `outcomes.py` |
 | `run_episode(env, policy, seed)`: the single act/step loop, optional per-step trace | `rollout.py` |
+| `compute_reward(VehicleSnapshot, RewardConfig)`: pure calculator reproducing highway-env 1.10.2 `IntersectionEnv._agent_reward` (speed-range + collision + arrival; arrival overrides the sum, off-road zeroes it, optional normalisation). Returns the total plus raw / weighted terms and formula stages. Reads the existing `env.*_reward` keys. No simulator, SB3 or policy imports | `rewards/intersection_reward.py` |
 
 ## Dependency rule
 

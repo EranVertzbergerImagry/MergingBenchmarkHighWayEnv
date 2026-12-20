@@ -30,6 +30,7 @@ Expected: `159 passed, 1 skipped` in about 4–5 minutes (the skipped one is the
 | `tests/functional/test_visualization.py` | Demo MP4 (1200×600, scene + Q-value panel); live viewer runs (headless) |
 | `tests/unit/test_wrapper.py` | Ego-centric transform: recorded input/output pairs, heading invariance, distances preserved, absent rows untouched |
 | `tests/unit/test_simulation.py` | Spawn entry / destination rules, env config, reward = parent `IntersectionEnv` reward, env id works from any directory |
+| `tests/unit/test_modular_reward.py` | Reward calculator cases (speed 6.9/7/8/9/12, collision, arrival, off-road, normalisation); old vs. modular env replay identical actions over 50 seeds (south + random entry) with exactly equal observations, ego positions, rewards, flags, `info["rewards"]` and returns |
 | `tests/unit/test_config.py` | Config files reproduce the reference config, deep merge, `--set`, unknown keys rejected, run dirs, CLI flags |
 | `tests/unit/test_outcomes.py`, `test_report.py` | Outcome classification; evaluation statistics and output files |
 | `tests/unit/test_models_and_runs.py` | Seeded random evaluation, checksum verification, warm start, demo never deletes files |

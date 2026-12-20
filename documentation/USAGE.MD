@@ -67,8 +67,10 @@ Frequently changed keys:
 | `env.policy_frequency` | `1` | decisions per second. Keep `env.simulation_frequency` (15) divisible by it: 1, 3, 5, 15 |
 | `env.duration` | `13` | episode length in **seconds** (13 s = 13 steps at 1 Hz, 65 steps at 5 Hz) |
 | `env.spawn_entry` | `0` | ego entry arm 0–3 (0 = south), `null` = random each episode (same as `--random-spawn`) |
+| `env.id` | `intersection-random-spawn-v0` | environment class. `intersection-random-spawn-modular-reward-v0` computes the identical reward through `src/common/rewards` and adds `info["reward_terms"]` (weighted terms and formula stages; `info["rewards"]` is unchanged). Select with `--set env.id=intersection-random-spawn-modular-reward-v0` |
 | `env.initial_vehicle_count`, `env.spawn_probability` | `10`, `0.6` | traffic density |
 | `env.collision_reward`, `env.high_speed_reward`, `env.arrived_reward` | `-5`, `1`, `1` | reward weights |
+| `env.reward_speed_range`, `env.normalize_reward` | `[7, 9]`, `false` | speed range mapped to [0, 1] for the speed reward; map the total from `[collision, arrived]` to `[0, 1]` |
 | `agent.gamma` | `0.95` | discount factor |
 | `agent.optimizer.lr` | `5e-4` | learning rate |
 | `agent.exploration.tau` | `15000` | ε-greedy decay time constant (in steps) |
