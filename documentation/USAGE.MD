@@ -71,6 +71,8 @@ Frequently changed keys:
 | `env.initial_vehicle_count`, `env.spawn_probability` | `10`, `0.6` | traffic density |
 | `env.collision_reward`, `env.high_speed_reward`, `env.arrived_reward` | `-5`, `1`, `1` | reward weights |
 | `env.reward_speed_range`, `env.normalize_reward` | `[7, 9]`, `false` | speed range mapped to [0, 1] for the speed reward; map the total from `[collision, arrived]` to `[0, 1]` |
+| `env.proximity_reward.{enabled,weight,reference_speed_mps,decay_distance_m}` | `false`, `0.1`, `5.0`, `5.0` | optional closing-speed proximity penalty (modular-reward env only, off by default); see [REWARDS.MD](REWARDS.MD) |
+| `env.reward_time_scaling` | `false` | multiply the per-step reward terms (speed, proximity) by `1/policy_frequency` (modular-reward env only); see [REWARDS.MD](REWARDS.MD) |
 | `agent.gamma` | `0.95` | discount factor |
 | `agent.optimizer.lr` | `5e-4` | learning rate |
 | `agent.exploration.tau` | `15000` | ε-greedy decay time constant (in steps) |
@@ -219,7 +221,29 @@ Output: `episodes.csv` (one row per episode), `summary.json` (overall, per desti
 MP4s, 1200×600: the scene with the attention lines (one colour per head, width = weight) on the left; on the right the
 Q-value strips (DQN) or, for SAC / TD3 / PPO, a time plot of the policy's reference speed and the ego's actual speed
 over the episode (with the DQN's three levels 0 / 4.5 / 9 m/s as faint guides, and a live readout of t, v_ref, v, u).
-Videos recorded with `SDL_VIDEODRIVER=dummy` (as in the tests) are black; record with a display.
+Videos recorded with `SDL_VIDEODRIVER=dummy` (as in the tests) are black; record with a display (`xvfb-run -a` works).
+
+**Reward timeline (SAC / TD3 / PPO).** The right-hand panel is split: the speed plot on top, below it on the **same time
+axis** (same pixels, same cursor) the reward plot: each continuous weighted term (speed term, proximity penalty if the
+env has it), the total reward the env returned (grey), and the **realized discounted return-to-go** `G_t` (thick
+purple; `G_k = r_k + γ·G_{k+1}`, `G_T = 0`); collision / arrival are markers on the last step. Samples sit at the *end*
+of each policy step. Curves are faded where they are still in the future of the cursor. The y axis is symmetric-log
+(linear within ±0.1; tick labels are real values) so a −5 collision does not flatten the ~0.1 terms. `G_t` is the
+observed finite-episode return, with no critic bootstrap and no entropy term: after a timeout it is not a SAC Q-value.
+
+Because `G_t` needs the future, each continuous episode is run twice: a trace pass (no video) records actions and
+rewards, then the same seed is replayed with those actions while recording. A replay that differs from the trace is
+discarded with a warning. Unseeded episodes get an explicit random seed (printed). `γ` is the trained run's
+`agent.hyperparameters.gamma` (its `config.json` next to the `.zip`), else the profile's / the loaded model's, or `--gamma`. To see the
+components use the modular reward env:
+
+```
+python -m src.visualize.demo --checkpoint runs/training/<sac run>/checkpoint-final.zip --episodes 3 --seed-base 0 \
+    --set env.id=intersection-random-spawn-modular-reward-v0 --set env.proximity_reward.enabled=true
+```
+
+With the default env id only the total and `G_t` are drawn. DQN videos and the live viewer are unchanged (the viewer
+shows speed only: future rewards are unknown while driving).
 
 | Option | Meaning |
 |---|---|
@@ -228,6 +252,7 @@ Videos recorded with `SDL_VIDEODRIVER=dummy` (as in the tests) are black; record
 | `--episodes N` | default 10 |
 | `--seed-base S` | seed the episodes (default unseeded: different every time) |
 | `--random-spawn` | random entry arm |
+| `--gamma G` | discount of the return-to-go plot (continuous agents; default: the trained run's) |
 | `--out DIR` | default `runs/demos/<timestamp>_<checkpoint name>/`; existing files are never deleted |
 | `--set K=V` | config overrides |
 

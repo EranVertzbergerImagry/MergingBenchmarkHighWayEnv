@@ -140,6 +140,9 @@ ExperimentingWithHighwayEnv/
 | Training-progress Plotly HTML (reward and length, rolling mean) | `plotting.py` |
 | Demo MP4s with attention + agent panel (never deletes existing files); DQN `.tar` or SB3 `.zip` | `demo.py` |
 | Attention overlay (observation rows mapped back to vehicles by inverting the ego-centric transform), DQN Q-value strips, `SpeedPanel` (reference vs actual speed over time) for continuous agents | `overlay.py` |
+| `EpisodeVisualizationTrace`, `discounted_returns`, `collect_trace` (trace pass), `check_replay`: per-decision rewards / weighted terms and realized return-to-go for the demo videos | `reward_trace.py` |
+| `RewardPanel` (continuous terms, total reward, `G_t`, event markers; symmetric-log axis) and `CombinedTimelinePanel` (speed above reward, one time axis) | `reward_panel.py` |
+| `TimeAxis`: the shared time-to-pixel mapping of the stacked panels | `timeline.py` |
 | Live pygame window with attention overlay | `viewer.py` |
 
 ### `debug/`: inspecting.
@@ -160,6 +163,8 @@ ExperimentingWithHighwayEnv/
 | `episode_outcome(info)` → arrived / crashed / stall; `destination_of(env)`, `entry_of(env)` | `outcomes.py` |
 | `run_episode(env, policy, seed)`: the single act/step loop, optional per-step trace | `rollout.py` |
 | `compute_reward(VehicleSnapshot, RewardConfig)`: pure calculator reproducing highway-env 1.10.2 `IntersectionEnv._agent_reward` (speed-range + collision + arrival; arrival overrides the sum, off-road zeroes it, optional normalisation). Returns the total plus raw / weighted terms and formula stages. Reads the existing `env.*_reward` keys. No simulator, SB3 or policy imports | `rewards/intersection_reward.py` |
+| Optional proximity penalty (closing speed projected on the centre line × exp(−clearance/d0), min over vehicles, exact rectangle clearance) and its config; pure. `1/frequency` scaling of per-step terms is in `compute_reward`. See `documentation/REWARDS.MD` | `rewards/proximity_reward.py` |
+| Figures for `REWARDS.MD` (`python -m src.visualize.reward_figures`) | `visualize/reward_figures.py` |
 
 ## Dependency rule
 

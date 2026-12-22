@@ -5,6 +5,8 @@
     reward, length, outcome, crashed, arrived, entry, destination,
     r_<component>       sum over the episode of each reward component in info["rewards"] (unweighted, as highway-env
                         reports them: collision_reward, high_speed_reward, arrived_reward, on_road_reward)
+    r_proximity         sum of the proximity penalty actually added to the reward (info["reward_terms"]["proximity"]; 0 if
+                        the env or the term is off). Already includes any frequency scaling
     mean_speed          mean ego speed at the decision steps [m/s]
     mean_target_speed   mean commanded target speed [m/s] (continuous action only, else NaN)
     mean_abs_du         mean |u_t - u_{t-1}| of the normalized action (continuous only): a chatter indicator
@@ -17,7 +19,7 @@ from src.common.outcomes import ARRIVED, CRASHED, destination_of, entry_of, epis
 
 REWARD_COMPONENTS = ("collision_reward", "high_speed_reward", "arrived_reward", "on_road_reward")
 STATS_FIELDS = ("reward", "length", "outcome", "crashed", "arrived", "entry", "destination",
-                *(f"r_{c}" for c in REWARD_COMPONENTS),
+                *(f"r_{c}" for c in REWARD_COMPONENTS), "r_proximity",
                 "mean_speed", "mean_target_speed", "mean_abs_du", "saturation")
 SATURATION_THRESHOLD = 0.99
 
@@ -37,6 +39,7 @@ class EpisodeStatsWrapper(gym.Wrapper):
         self._entry, self._destination = entry_of(self.env), destination_of(self.env)
         self._reward, self._length = 0.0, 0
         self._components = dict.fromkeys(REWARD_COMPONENTS, 0.0)
+        self._proximity = 0.0
         self._speeds, self._targets, self._actions = [], [], []
         return obs, info
 
@@ -46,6 +49,7 @@ class EpisodeStatsWrapper(gym.Wrapper):
         self._length += 1
         for c in REWARD_COMPONENTS:
             self._components[c] += float(info.get("rewards", {}).get(c, 0.0))
+        self._proximity += float(info.get("reward_terms", {}).get("proximity", 0.0))
         self._speeds.append(float(self.env.unwrapped.vehicle.speed))
         u = _scalar_action(action)
         if u is not None:
@@ -63,6 +67,7 @@ class EpisodeStatsWrapper(gym.Wrapper):
             "crashed": outcome == CRASHED or bool(info.get("crashed", False)), "arrived": outcome == ARRIVED,
             "entry": self._entry, "destination": self._destination,
             **{f"r_{c}": v for c, v in self._components.items()},
+            "r_proximity": self._proximity,
             "mean_speed": float(np.mean(self._speeds)),
             "mean_target_speed": float(np.mean(self._targets)) if self._targets else float("nan"),
             "mean_abs_du": float(np.mean(np.abs(np.diff(u)))) if u.size > 1 else float("nan"),

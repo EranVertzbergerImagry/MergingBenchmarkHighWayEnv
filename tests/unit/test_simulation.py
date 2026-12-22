@@ -9,7 +9,8 @@ import helpers as H
 from conftest import REPO_DIR
 
 IGNORED_KEYS = {"id", "import_module",          # bookkeeping keys the legacy factory leaked into the env config
-                "wrong_destination_reward"}     # removed on purpose (could never trigger)
+                "wrong_destination_reward",     # removed on purpose (could never trigger)
+                "proximity_reward", "reward_time_scaling"}             # optional reward term added later, disabled by default
 
 
 def entry_of(env):

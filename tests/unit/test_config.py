@@ -28,6 +28,12 @@ def test_default_config_is_the_trained_reference():
     cfg = load_config()
     trained_env = H.load_json("env_config.json")["agent_path"]
     for key, value in cfg["env"].items():
+        if key == "reward_time_scaling":  # optional, added after training; must stay off
+            assert value is False
+            continue
+        if key == "proximity_reward":  # optional reward term added after training; must stay disabled
+            assert value["enabled"] is False
+            continue
         assert value == trained_env[key], key
     assert {k: v for k, v in cfg["agent"].items() if k != "model"} == TRAINED_AGENT
     assert cfg["agent"]["model"] == TRAINED_MODEL

@@ -8,7 +8,9 @@
 - **Agent panel**
   - DQN: rl-agents' Q-value strips (one per action).
   - Continuous agents: ``SpeedPanel``, a time plot of the commanded reference speed and the ego's actual speed over
-    the episode, with the DQN's three discrete target speeds as faint guides.
+    the episode, with the DQN's three discrete target speeds as faint guides. In a recorded demo it is the top half
+    of ``CombinedTimelinePanel`` (``reward_panel.py``): the speed plot above a reward / return-to-go plot with the
+    same time axis. The live viewer keeps the speed panel alone (future rewards are unknown while driving).
 
 ``agent_display(agent, env)`` returns the callback for ``EnvViewer`` (``(agent_surface, sim_surface) -> None``).
 """
@@ -17,6 +19,7 @@ import seaborn as sns
 import torch
 
 from src.simulation.ego_centric_wrapper import EgoCentricWrapper as W
+from src.visualize.timeline import TimeAxis
 
 MIN_ATTENTION = 0.01
 
@@ -104,18 +107,24 @@ class SpeedPanel:
         self.speeds.append(float(base.vehicle.speed))
         self.refs.append(float(ref))
 
-    def draw(self, surface):
+    def draw(self, surface, margin=None, xlabel=True):
+        """Fill ``surface`` (the whole agent surface, or a sub-surface of it when stacked). ``margin`` overrides
+        (top, bottom) only: the left / right margins are the shared ``TimeAxis`` ones."""
         import pygame
         base = self.env.unwrapped
         width, height = surface.get_size()
         left, right, top, bottom = self.MARGIN
-        plot_w, plot_h = width - left - right, height - top - bottom
+        if margin is not None:
+            top, bottom = margin
+        plot_h = height - top - bottom
         t_max = float(base.config["duration"])
+        axis = TimeAxis(width, t_max)
+        left, plot_w = axis.left, axis.plot_w
         high = base.action_type.target_speed_range[1]
         v_max = max(high, max(self.speeds, default=0.0)) + 1.0
 
         def px(t, v):
-            return (left + plot_w * min(t, t_max) / t_max, top + plot_h * (1 - (v - 0.0) / v_max))
+            return (axis.x(t), top + plot_h * (1 - (v - 0.0) / v_max))
 
         font, small = pygame.font.Font(None, 24), pygame.font.Font(None, 19)
         surface.fill(self.BG)
@@ -128,7 +137,8 @@ class SpeedPanel:
             label = small.render(f"{v}", True, self.AXIS)
             surface.blit(label, label.get_rect(midright=(left - 6, px(0, v)[1])))
         pygame.draw.rect(surface, self.AXIS, (left, top, plot_w, plot_h), 1)
-        surface.blit(small.render("time [s]", True, self.AXIS), (left + plot_w // 2 - 25, height - 22))
+        if xlabel:
+            surface.blit(small.render("time [s]", True, self.AXIS), (left + plot_w // 2 - 25, height - 22))
         ylabel = pygame.transform.rotate(small.render("speed [m/s]", True, self.AXIS), 90)
         surface.blit(ylabel, ylabel.get_rect(center=(16, top + plot_h // 2)))
 
@@ -154,15 +164,22 @@ class SpeedPanel:
 
 
 # --- callback ---------------------------------------------------------------------------------------------------
-def agent_display(agent, env):
-    """``EnvViewer`` callback: attention on the scene + Q-value strips (DQN) or the speed panel (continuous)."""
-    speed_panel = None if hasattr(agent, "value_net") else SpeedPanel(env)
+def agent_display(agent, env, timeline=None):
+    """``EnvViewer`` callback: attention on the scene + Q-value strips (DQN) or the speed panel (continuous).
+
+    ``timeline``: a ``CombinedTimelinePanel`` (recorded demos only, continuous agents) that replaces the speed panel
+    by speed + reward / return-to-go.
+    """
+    speed_panel = None if hasattr(agent, "value_net") else (timeline.speed if timeline else SpeedPanel(env))
 
     def display(agent_surface, sim_surface):
         obs = getattr(agent, "previous_state", None)
         if speed_panel is not None:
             speed_panel.sample()
-            speed_panel.draw(agent_surface)
+            if timeline is not None:
+                timeline.draw(agent_surface)
+            else:
+                speed_panel.draw(agent_surface)
         else:
             from rl_agents.agents.deep_q_network.graphics import DQNGraphics
             if obs is not None:

@@ -21,6 +21,7 @@ stalling (~43 %) on left and straight turns, which is the obvious headroom for f
 | What is implemented where, dependency rules | `documentation/CODE_STRUCTURE.MD` |
 | Every command, option, config key; recipes (5 Hz evaluation, fine-tuning, …) | `documentation/USAGE.MD` |
 | How to run and interpret the tests; re-recording goldens | `documentation/TESTING.MD` |
+| Reward formulas (legacy, proximity penalty, frequency scaling), figures, config | `documentation/REWARDS.MD` |
 | Reference model results, per-destination breakdown, clips | `documentation/performance_documentation/RESULTS.MD` |
 | Step 1 continuous agents (SAC / TD3 / PPO) against the DQN | `documentation/performance_documentation/STEP1_CONTINUOUS_RESULTS.MD` |
 | Machine limits (RAM / CPU / GPU per job) — check before scheduling runs or matrices | `documentation/MACHINE_COMPUTE_LIMITS.md` |
